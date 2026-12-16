@@ -3,14 +3,27 @@
 {% block content %}
 <div class="card">
   <h2>审核下架申请</h2>
-  <p>商品：{{ item.code }} {{ item.title }}</p>
-  <p>申请人：{{ pending.applicant }}｜原因：{{ pending.reason }}</p>
+  <p>商品：<a href="{% url 'items:detail' req.item.pk %}" style="color:#2c5f8a">{{ req.item.item_no }} {{ req.item.title }}</a></p>
+  <p class="muted">当前状态：{{ req.item.get_status_display }}{% if req.item.buyer %}｜咨询买家：{{ req.item.buyer.nickname|default:req.item.buyer.username }}{% endif %}</p>
+  <p>申请人：{{ req.applicant.nickname|default:req.applicant.username }}｜申请时间：{{ req.created_at|date:"Y-m-d H:i" }}</p>
+  <p>下架原因：{{ req.reason }}</p>
+  {% if req.item.deal_note %}<p class="muted">最近成交说明：{{ req.item.deal_note }}</p>{% endif %}
+
+  {% if req.status == "pending" %}
   <form method="post">
     {% csrf_token %}
-    <label>审核说明（驳回时必填）</label>
-    <textarea name="note" rows="3"></textarea>
-    <button type="submit" name="decision" value="approve">批准下架</button>
-    <button type="submit" name="decision" value="reject" class="btn danger">驳回</button>
+    <label>{{ form.review_note.label }}</label>
+    {{ form.review_note }}
+    <p>
+      <button type="submit" name="action" value="approve">批准下架</button>
+      <button type="submit" name="action" value="reject" class="btn danger">拒绝申请</button>
+    </p>
   </form>
+  <p class="muted">批准后商品进入已下架并保留原因；拒绝须填写原因，商品恢复咨询中，可继续协商与标记成交。</p>
+  {% else %}
+  <p class="msg info">该申请已处理：{{ req.get_status_display }}{% if req.review_note %}（审核说明：{{ req.review_note }}）{% endif %}
+    {% if req.reviewer %}｜审核人：{{ req.reviewer }}｜{{ req.reviewed_at|date:"Y-m-d H:i" }}{% endif %}</p>
+  {% endif %}
+  <p><a class="btn secondary" href="{% url 'items:manage' %}">返回商品管理</a></p>
 </div>
 {% endblock %}

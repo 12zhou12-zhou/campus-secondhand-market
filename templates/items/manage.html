@@ -2,37 +2,75 @@
 {% block title %}商品管理{% endblock %}
 {% block content %}
 <div class="card">
+  <h2>商品统计概览</h2>
+  <p class="muted">总量 {{ total }} 件 = 各状态数量之和；分类按商品发布时的快照统计。</p>
+  <table>
+    <tr><th>状态</th><th>数量</th></tr>
+    {% for label, count in status_stats %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}
+    <tr><th>合计</th><th>{{ total }}</th></tr>
+  </table>
+  <table style="margin-top:12px">
+    <tr><th>分类（快照）</th><th>数量</th></tr>
+    {% for label, count in category_stats %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted">进入待买家确认超过 48 小时的催办候选：{{ stale_count }} 件（<a href="{% url 'items:manage' %}?stale=1">查看列表</a>，系统不自动成交，管理员也不代替确认）。</p>
+</div>
+
+<div class="card">
+  <h2>待审核下架申请</h2>
+  <table>
+    <tr><th>商品</th><th>当前状态</th><th>申请人</th><th>下架原因</th><th>申请时间</th><th>操作</th></tr>
+    {% for r in pending %}
+    <tr>
+      <td>{{ r.item.item_no }} {{ r.item.title }}</td>
+      <td>{{ r.item.get_status_display }}</td>
+      <td>{{ r.applicant }}</td>
+      <td>{{ r.reason }}</td>
+      <td>{{ r.created_at|date:"Y-m-d H:i" }}</td>
+      <td><a class="btn" href="{% url 'items:review_offline' r.pk %}">审核</a></td>
+    </tr>
+    {% empty %}<tr><td colspan="6">暂无待审核申请。</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
   <h2>全部商品</h2>
-  <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-    <input type="text" name="q" placeholder="搜索标题" style="flex:2">
-    <select name="status">
+  <form method="get" style="display:flex;gap:10px;flex-wrap:wrap">
+    <input type="text" name="q" value="{{ keyword }}" placeholder="搜索编号、标题或描述" style="flex:2">
+    <select name="status" style="flex:1">
       <option value="">全部状态</option>
-      {% for value, label in status_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      {% for value, label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button type="submit">筛选</button>
   </form>
   <table>
-    <tr><th>编号</th><th>标题</th><th>卖家</th><th>状态</th><th>操作</th></tr>
+    <tr><th>编号</th><th>标题</th><th>卖家</th><th>状态</th><th>推荐位 / 违规下架</th><th>操作</th></tr>
     {% for item in items %}
     <tr>
-      <td>{{ item.code }}</td>
+      <td>{{ item.item_no }}</td>
       <td>{{ item.title }}</td>
-      <td>{{ item.seller }}</td>
-      <td>{{ item.get_status_display }}</td>
+      <td>{{ item.snapshot_nickname }}</td>
+      <td>{{ item.get_status_display }}{% if item.offline_pending %}（下架申请待审核）{% endif %}</td>
       <td>
-        <a class="btn secondary" href="{% url 'items:detail' item.pk %}">详情</a>
-        {% if item.offline_pending %}
-          <a class="btn" href="{% url 'items:review_offline' item.pk %}">审核下架</a>
-        {% endif %}
         {% if not item.is_terminal %}
-        <form method="post" action="{% url 'items:violation' item.pk %}" style="display:inline">
-          {% csrf_token %}<input name="reason" placeholder="违规原因" required>
+        <form method="post" action="{% url 'items:recommend' item.pk %}" style="margin-bottom:8px">
+          {% csrf_token %}
+          <input name="recommend_rank" type="number" min="0" max="99" value="{{ item.recommend_rank }}" style="width:70px">
+          <input name="reason" placeholder="调整原因（必填）" required style="width:120px">
+          <button type="submit" class="btn secondary">保存推荐位</button>
+        </form>
+        <form method="post" action="{% url 'items:violation' item.pk %}">
+          {% csrf_token %}
+          <input name="reason" placeholder="违规原因（必填）" required style="width:180px">
           <button type="submit" class="btn danger">违规下架</button>
         </form>
+        {% else %}
+        <span class="muted">已终止，只读</span>
         {% endif %}
       </td>
+      <td><a class="btn secondary" href="{% url 'items:detail' item.pk %}">详情</a></td>
     </tr>
-    {% empty %}<tr><td colspan="5">暂无商品。</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="6">暂无符合条件的商品。</td></tr>{% endfor %}
   </table>
 </div>
 {% endblock %}

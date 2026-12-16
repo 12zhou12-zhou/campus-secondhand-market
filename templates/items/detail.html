@@ -1,88 +1,158 @@
 {% extends "base.html" %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
 <div class="card">
-  <h2>{{ item.title }} <span class="muted">{{ item.code }}</span></h2>
-  <p class="muted">状态：{{ item.get_status_display }}｜分类：{{ item.category }}｜成色：{{ item.condition|default:"-" }}｜交易方式：{{ item.trade_mode|default:"-" }}</p>
-  <p>价格：￥{{ item.price }}</p>
+  <h2>{{ item.title }} <span class="muted">{{ item.item_no }}</span></h2>
+  <p class="muted">
+    状态：<strong>{{ item.get_status_display }}</strong>
+    {% if item.recommend_rank %}｜推荐位 {{ item.recommend_rank }}{% endif %}
+    ｜分类：{{ item.category_display }}
+    ｜成色：{% if item.condition %}{{ item.get_condition_display }}{% else %}未标注{% endif %}
+    ｜交易方式：{% if item.trade_method %}{{ item.get_trade_method_display }}{% else %}未标注{% endif %}
+  </p>
+  <p>价格：<strong>￥{{ item.price }}</strong></p>
   <p>{{ item.description|linebreaks }}</p>
-  <p class="muted">卖家：{{ item.seller_nickname_snapshot|default:item.seller.username }}｜提交时间：{{ item.created_at|date:"Y-m-d H:i" }}</p>
+  <p class="muted">
+    卖家：{{ item.snapshot_nickname }}{% if item.snapshot_college %}（{{ item.snapshot_college }}）{% endif %}
+    ｜提交时间：{{ item.created_at|date:"Y-m-d H:i" }}
+  </p>
+  <p class="muted">联系方式：{% if show_contact %}{{ item.contact }}{% else %}登录后可见{% endif %}</p>
+  {% if item.offline_pending and pending_request %}
+    <p class="msg info">下架申请待审核：{{ pending_request.reason }}（{{ pending_request.created_at|date:"Y-m-d H:i" }} 提交）。审核期间暂停成交与确认操作。</p>
+  {% endif %}
+  {% if not item.is_public %}
+    <p class="msg info">该商品当前为“{{ item.get_status_display }}”，仅当前卖家、咨询买家与管理员可查看。</p>
+  {% endif %}
+  {% if item.status == "sold" %}<p class="msg success">买卖双方已确认成交，记录只读保留。</p>{% endif %}
+  {% if item.status == "offline" %}<p class="msg info">商品已下架，不再公开展示；如需交易请由卖家重新发布新商品。</p>{% endif %}
+  {% if item.status == "violation" %}<p class="msg error">商品已被管理员违规下架，记录只读且不可恢复。</p>{% endif %}
+</div>
 
-  {% if item.offline_pending %}<p class="msg info">下架申请待审核，期间不可发送新消息或推进成交。</p>{% endif %}
+{% if can_inquire or can_note or can_mark_deal or can_confirm or can_reject or can_offline or can_chat %}
+<div class="card">
+  <h3>可执行操作</h3>
 
-  {% if is_owner and not item.is_terminal and not item.offline_pending %}
-    <form method="post" action="{% url 'items:supplement' item.pk %}" style="margin-top:12px">
-      {% csrf_token %}
-      <label>追加补充说明（不覆盖原始信息）</label>
-      <textarea name="content" rows="2" required></textarea>
-      <button type="submit">追加补充说明</button>
-    </form>
+  {% if can_inquire %}
+  <form method="post" action="{% url 'items:inquire' item.pk %}" style="margin-bottom:14px">
+    {% csrf_token %}
+    <button type="submit">发起咨询（商品进入咨询中）</button>
+  </form>
   {% endif %}
 
-  {% if is_owner and item.status == "inquiry" %}
-    <form method="post" action="{% url 'items:mark_deal' item.pk %}">
-      {% csrf_token %}
-      <label>成交说明</label><textarea name="note" rows="2" required></textarea>
-      <button type="submit">标记成交</button>
-    </form>
+  {% if can_note %}
+  <form method="post" action="{% url 'items:add_note' item.pk %}" style="margin-bottom:14px">
+    {% csrf_token %}
+    <label>{{ note_form.content.label }}</label>
+    {{ note_form.content }}
+    <p><button type="submit">追加补充说明</button>
+      <span class="muted">补充说明只追加记录，不覆盖已发布的标题、描述、价格与分类。</span></p>
+  </form>
   {% endif %}
 
-  {% if user.is_authenticated and item.status == "pending" %}
+  {% if can_mark_deal %}
+  <form method="post" action="{% url 'items:mark_deal' item.pk %}" style="margin-bottom:14px">
+    {% csrf_token %}
+    <label>{{ deal_form.note.label }}</label>
+    {{ deal_form.note }}
+    <p><button type="submit">标记成交（等待买家确认）</button>
+      <span class="muted">标记后进入待买家确认，需买家确认才正式成交。</span></p>
+  </form>
+  {% endif %}
+
+  {% if can_confirm or can_reject %}
+  <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:14px">
+    {% if can_confirm %}
     <form method="post" action="{% url 'items:confirm_deal' item.pk %}">
-      {% csrf_token %}<button type="submit" class="btn">确认已成交</button>
+      {% csrf_token %}
+      <button type="submit">确认已成交</button>
     </form>
+    {% endif %}
+    {% if can_reject %}
     <form method="post" action="{% url 'items:reject_deal' item.pk %}">
-      {% csrf_token %}<label>未成交原因</label><input name="reason" required>
-      <button type="submit" class="btn danger">反馈未成交</button>
+      {% csrf_token %}
+      <label>{{ reject_form.reason.label }}</label>
+      {{ reject_form.reason }}
+      <p><button type="submit" class="btn danger">反馈未成交</button>
+        <span class="muted">反馈后商品退回咨询中，此前成交说明与确认记录保留。</span></p>
     </form>
+    {% endif %}
+  </div>
   {% endif %}
 
-  {% if is_owner and not item.is_terminal and not item.offline_pending %}
-    <form method="post" action="{% url 'items:offline' item.pk %}">
-      {% csrf_token %}<label>下架原因</label><input name="reason" required>
-      <button type="submit" class="btn secondary">下架 / 申请下架</button>
-    </form>
+  {% if can_offline %}
+  <form method="post" action="{% url 'items:offline' item.pk %}" style="margin-bottom:14px">
+    {% csrf_token %}
+    <label>{{ offline_form.reason.label }}</label>
+    {{ offline_form.reason }}
+    <p>
+      <button type="submit" class="btn secondary">
+        {% if item.status == "on_sale" %}主动下架{% else %}申请下架（提交管理员审核）{% endif %}
+      </button>
+    </p>
+  </form>
   {% endif %}
 
-  {% if user.is_admin and not item.is_terminal %}
-    <form method="post" action="{% url 'items:violation' item.pk %}">
-      {% csrf_token %}<label>违规原因</label><input name="reason" required>
-      <button type="submit" class="btn danger">违规下架</button>
-    </form>
-  {% endif %}
-
-  {% if can_contact %}
-    <p><a class="btn secondary" href="{% url 'chat:conversation' item.pk %}">进入沟通</a></p>
+  {% if can_chat %}
+  <p><a class="btn secondary" href="{% url 'chat:conversation' item.pk %}">进入商品沟通</a></p>
   {% endif %}
 </div>
+{% endif %}
 
 <div class="card">
   <h3>补充说明</h3>
-  {% for n in supplements %}
-    <p class="muted">{{ n.created_at|date:"Y-m-d H:i" }} {{ n.author|default:"系统" }}：{{ n.content }}</p>
+  {% for n in notes %}
+    <p class="muted">{{ n.created_at|date:"Y-m-d H:i" }} {{ n.author.nickname|default:n.author.username }}：{{ n.content }}</p>
   {% empty %}<p class="muted">暂无补充说明。</p>{% endfor %}
 </div>
 
 <div class="card">
-  <h3>评价</h3>
-  {% if rating and not rating.is_hidden %}
-    <p>{{ rating.buyer.nickname|default:rating.buyer.username }}：{{ rating.score }} 星｜{{ rating.comment }}</p>
-  {% else %}<p class="muted">暂无公开评价。</p>{% endif %}
-  {% if user.is_authenticated and item.status == "dealed" and not rating %}
-    <form method="post" action="{% url 'items:rate' item.pk %}">
-      {% csrf_token %}
-      <label>星级（1-5）</label>
-      <select name="score" required><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select>
-      <label>评语（选填）</label><input name="comment">
-      <button type="submit" class="btn secondary">提交评价</button>
-    </form>
-  {% endif %}
+  <h3>交易与下架记录</h3>
+  {% for d in deals %}
+    <p class="muted">{{ d.created_at|date:"Y-m-d H:i" }} {{ d.actor.nickname|default:d.actor.username }} {{ d.get_action_display }}{% if d.note %}：{{ d.note }}{% endif %}</p>
+  {% endfor %}
+  {% for r in offline_requests %}
+    <p class="muted">{{ r.created_at|date:"Y-m-d H:i" }} 下架申请：{{ r.reason }}（{{ r.get_status_display }}{% if r.review_note %}，审核说明：{{ r.review_note }}{% endif %}）</p>
+  {% endfor %}
+  {% if not deals and not offline_requests %}<p class="muted">暂无交易或下架记录。</p>{% endif %}
 </div>
 
+{% if can_view_ratings %}
 <div class="card">
-  <h3>操作记录</h3>
-  {% for log in audit_logs %}
-    <p class="muted">{{ log.created_at|date:"Y-m-d H:i" }} {{ log.get_action_display }}｜{{ log.actor|default:"系统" }}：{{ log.detail }}</p>
-  {% empty %}<p class="muted">暂无记录。</p>{% endfor %}
+  <h3>服务评价</h3>
+  {% for r in ratings %}
+    <p>{{ r.rater.nickname|default:r.rater.username }}：{{ r.score }} 星{% if r.comment %}｜{{ r.comment }}{% endif %}
+      <span class="muted">{{ r.created_at|date:"Y-m-d H:i" }}</span></p>
+    {% if user.is_admin %}
+      <form method="post" action="{% url 'items:hide_rating' r.pk %}" style="margin-bottom:12px">
+        {% csrf_token %}
+        <input name="reason" placeholder="隐藏理由（必填）" required style="width:60%">
+        <button type="submit" class="btn danger">隐藏该评语</button>
+      </form>
+    {% endif %}
+  {% empty %}
+    <p class="muted">暂无评价。</p>
+  {% endfor %}
+
+  {% if hidden_ratings %}
+    <h4>已隐藏评价（仅管理员可见）</h4>
+    {% for r in hidden_ratings %}
+      <p class="muted">{{ r.rater.nickname|default:r.rater.username }}：{{ r.score }} 星｜{{ r.comment }}（隐藏理由：{{ r.hidden_reason }}；操作人：{{ r.hidden_by.nickname|default:r.hidden_by.username }}；{{ r.hidden_at|date:"Y-m-d H:i" }}）</p>
+    {% endfor %}
+  {% endif %}
+
+  {% if can_rate %}
+  <form method="post" action="{% url 'items:add_rating' item.pk %}">
+    {% csrf_token %}
+    <label>{{ rating_form.score.label }}</label>
+    {{ rating_form.score }}
+    <label>{{ rating_form.comment.label }}</label>
+    {{ rating_form.comment }}
+    <p><button type="submit" class="btn secondary">提交评价</button>
+      <span class="muted">每件已成交商品仅可评价一次，不评价不影响成交结果。</span></p>
+  </form>
+  {% endif %}
+  <p class="muted">评价仅买家、相关卖家和管理员可见。</p>
 </div>
+{% endif %}
 {% endblock %}
