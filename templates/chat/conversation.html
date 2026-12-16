@@ -3,18 +3,24 @@
 {% block content %}
 <div class="card">
   <h2>商品沟通：{{ item.title }}</h2>
-  <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}</p>
+  <p class="muted">{{ item.code }}｜{{ item.get_status_display }}</p>
   <div style="margin:12px 0">
     {% for m in messages %}
       <p><strong>{{ m.sender.nickname|default:m.sender.username }}</strong> <span class="muted">{{ m.created_at|date:"H:i" }}</span>：{{ m.content }}</p>
     {% empty %}<p class="muted">暂无消息。</p>{% endfor %}
   </div>
-  {% if not item.is_terminal %}
-  <form method="post" action="{% url 'chat:send' item.pk %}">
+  {% if item.is_terminal %}
+    <p class="muted">商品已终止，沟通记录只读。</p>
+  {% elif item.offline_pending %}
+    <p class="muted">下架申请待审核期间不可发送新消息。</p>
+  {% elif not is_owner %}
+  <form method="post" action="{% url 'chat:conversation' item.pk %}">
     {% csrf_token %}
     <input name="content" placeholder="输入消息内容" required>
     <button type="submit">发送</button>
   </form>
-  {% else %}<p class="muted">商品已终止，沟通只读。</p>{% endif %}
+  {% else %}
+    <p class="muted">买家咨询后可在此回复。</p>
+  {% endif %}
 </div>
 {% endblock %}

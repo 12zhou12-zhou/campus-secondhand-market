@@ -3,14 +3,14 @@
 {% block content %}
 <div class="card">
   <h2>审核下架申请</h2>
-  <p>商品：{{ req.item.item_no }} {{ req.item.title }}</p>
-  <p>申请人：{{ req.applicant }}｜原因：{{ req.reason }}</p>
+  <p>商品：{{ item.code }} {{ item.title }}</p>
+  <p>申请人：{{ pending.applicant }}｜原因：{{ pending.reason }}</p>
   <form method="post">
     {% csrf_token %}
-    <label>审核说明（拒绝时必填）</label>
-    <textarea name="review_note"></textarea>
-    <button type="submit" name="action" value="approve">批准下架</button>
-    <button type="submit" name="action" value="reject" class="btn danger">拒绝</button>
+    <label>审核说明（驳回时必填）</label>
+    <textarea name="note" rows="3"></textarea>
+    <button type="submit" name="decision" value="approve">批准下架</button>
+    <button type="submit" name="decision" value="reject" class="btn danger">驳回</button>
   </form>
 </div>
 {% endblock %}

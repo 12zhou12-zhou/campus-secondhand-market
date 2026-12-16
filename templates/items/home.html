@@ -1,12 +1,20 @@
 {% extends "base.html" %}
-{% block title %}首页{% endblock %}
+{% block title %}首页 / 浏览{% endblock %}
 {% block content %}
 <div class="card">
   <form method="get" style="display:flex;gap:10px;flex-wrap:wrap">
-    <input type="text" name="q" value="{{ keyword }}" placeholder="搜索标题或描述" style="flex:2">
+    <input type="text" name="q" value="{{ keyword }}" placeholder="搜索标题" style="flex:2">
+    <select name="category">
+      <option value="">全部分类</option>
+      {% for c in categories %}<option value="{{ c.id }}" {% if selected_category == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <select name="condition">
+      <option value="">全部成色</option>
+      {% for c in conditions %}<option value="{{ c.id }}" {% if selected_condition == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
     <select name="status">
       <option value="">全部状态</option>
-      {% for value, label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for value, label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button type="submit">筛选</button>
   </form>
@@ -15,9 +23,9 @@
   {% for item in items %}
   <div class="card">
     <h3><a href="{% url 'items:detail' item.pk %}" style="color:#2c5f8a">{{ item.title }}</a></h3>
-    <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}｜{{ item.category }}</p>
+    <p class="muted">{{ item.code }}｜{{ item.get_status_display }}｜{{ item.category }}</p>
     <p>价格：￥{{ item.price }}</p>
-    <p class="muted">卖家：{{ item.seller.nickname|default:item.seller.username }}</p>
+    <p class="muted">卖家：{{ item.seller_nickname_snapshot|default:item.seller.username }}</p>
   </div>
   {% empty %}
   <div class="card">暂无符合条件的商品。</div>
