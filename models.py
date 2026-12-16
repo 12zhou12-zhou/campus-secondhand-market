@@ -1,38 +1,54 @@
 # -*- coding: utf-8 -*-
-"""站内通知模型（P1）：关键事件持久化通知，不替代业务状态。"""
-from django.conf import settings
+"""基础资料模型：分类、成色、交易方式。
+
+分类采用固定选项加“其他”；选择“其他”时由卖家在商品描述中补充说明。
+基础资料停用不改变历史商品快照。
+"""
 from django.db import models
 
 
-class Notification(models.Model):
-    EVENT_INQUIRY = "inquiry"
-    EVENT_DEAL_MARK = "deal_mark"
-    EVENT_DEALED = "dealed"
-    EVENT_OFFLINE = "offline"
-    EVENT_REVIEW = "review"
-    EVENT_CHOICES = [
-        (EVENT_INQUIRY, "新咨询"),
-        (EVENT_DEAL_MARK, "卖家标记成交"),
-        (EVENT_DEALED, "交易完成"),
-        (EVENT_OFFLINE, "商品下架"),
-        (EVENT_REVIEW, "审核结果"),
-    ]
+class Category(models.Model):
+    """商品分类（二手教材 / 生活用品 / 数码配件 / 服饰鞋帽 / 其他）。"""
 
-    recipient = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications",
-        verbose_name="接收人",
-    )
-    event_type = models.CharField("事件类型", max_length=16, choices=EVENT_CHOICES)
-    title = models.CharField("标题", max_length=80)
-    content = models.TextField("内容", blank=True)
-    item_code = models.CharField("关联商品编号", max_length=16, blank=True, db_index=True)
-    is_read = models.BooleanField("已读", default=False)
-    created_at = models.DateTimeField("时间", auto_now_add=True, db_index=True)
+    name = models.CharField("分类名称", max_length=30, unique=True)
+    slug = models.SlugField("标识", max_length=30, unique=True)
+    is_active = models.BooleanField("启用", default=True)
+    sort_order = models.PositiveIntegerField("排序", default=0)
 
     class Meta:
-        verbose_name = "站内通知"
-        verbose_name_plural = "站内通知"
-        ordering = ["-created_at"]
+        verbose_name = "商品分类"
+        verbose_name_plural = "商品分类"
+        ordering = ["sort_order", "id"]
 
     def __str__(self):
-        return f"{self.recipient} {self.get_event_type_display()}"
+        return self.name
+
+
+class Condition(models.Model):
+    """成色标准，如全新、九成新、七成新、有使用痕迹。"""
+
+    name = models.CharField("成色名称", max_length=30, unique=True)
+    is_active = models.BooleanField("启用", default=True)
+    sort_order = models.PositiveIntegerField("排序", default=0)
+
+    class Meta:
+        verbose_name = "成色标准"
+        verbose_name_plural = "成色标准"
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class TradeMode(models.Model):
+    """交易方式偏好，如面交、自提、均可。"""
+
+    name = models.CharField("交易方式", max_length=30, unique=True)
+    is_active = models.BooleanField("启用", default=True)
+
+    class Meta:
+        verbose_name = "交易方式"
+        verbose_name_plural = "交易方式"
+
+    def __str__(self):
+        return self.name

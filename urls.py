@@ -3,9 +3,8 @@ from django.urls import path
 
 from . import views
 
-app_name = "chat"
+app_name = "locations"
 
 urlpatterns = [
-    path("item/<int:pk>/", views.conversation, name="conversation"),
-    path("notifications/", views.notifications, name="notifications"),
+    path("", views.master_data, name="master_data"),
 ]

@@ -1,58 +1,55 @@
 # -*- coding: utf-8 -*-
-"""站内沟通视图：商品内文字消息、通知列表。"""
+"""基础资料视图：仅管理员可维护，普通用户只读启用项。"""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
-from items.models import AuditLog, Item, ItemMessage
+from .forms import MasterDataForm
+from .models import Category, Condition, TradeMode
+
+
+def _require_admin(user):
+    return getattr(user, "is_admin", False)
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
-def conversation(request, pk):
-    item = get_object_or_404(Item, pk=pk)
-    user = request.user
-
-    # 权限：管理员、卖家可查看；买家须参与过沟通或商品未终止。
-    if not (user.is_admin or user.pk == item.seller_id or not item.is_terminal):
-        messages.error(request, "无权查看该商品沟通。")
+def master_data(request):
+    if not _require_admin(request.user):
+        messages.error(request, "无权限访问。")
         return redirect("items:home")
 
-    if request.method == "POST":
-        content = (request.POST.get("content") or "").strip()
-        # 发送权限：买家或当前卖家；终止后只读；下架待审核期间不可发新消息。
-        if item.is_terminal:
-            messages.error(request, "商品已终止，沟通记录只读。")
-        elif item.offline_pending:
-            messages.error(request, "下架申请待审核期间不可发送新消息。")
-        elif user.pk == item.seller_id:
-            messages.error(request, "卖家请在买家咨询后回复；请选择要回复的咨询会话。")
-        elif not content:
-            messages.error(request, "消息内容不能为空。")
-        else:
-            receiver = item.seller
-            ItemMessage.objects.create(
-                item=item, sender=user, receiver=receiver, content=content,
+    form = MasterDataForm(request.POST or None)
+    if form.is_valid():
+        cd = form.cleaned_data
+        # 新增分类
+        if cd.get("category_name"):
+            Category.objects.get_or_create(
+                name=cd["category_name"].strip(),
+                defaults={"slug": cd["category_name"].strip()},
             )
-            # 首次咨询将商品由在售推进到咨询中。
-            if item.status == Item.STATUS_ON_SALE:
-                item.status = Item.STATUS_INQUIRY
-                item.save(update_fields=["status", "updated_at"])
-                AuditLog.objects.create(
-                    item=item, actor=user, action=AuditLog.ACTION_SUPPLEMENT,
-                    detail="买家发起咨询，商品进入咨询中",
-                )
-            messages.success(request, "消息已发送。")
-        return redirect("chat:conversation", pk=pk)
+        if cd.get("condition_name"):
+            Condition.objects.get_or_create(name=cd["condition_name"].strip())
+        if cd.get("trade_mode_name"):
+            TradeMode.objects.get_or_create(name=cd["trade_mode_name"].strip())
+        # 停用既有资料
+        if cd.get("category"):
+            cd["category"].is_active = False
+            cd["category"].save()
+        if cd.get("condition"):
+            cd["condition"].is_active = False
+            cd["condition"].save()
+        if cd.get("trade_mode"):
+            cd["trade_mode"].is_active = False
+            cd["trade_mode"].save()
+        messages.success(request, "基础资料已更新。")
+        return redirect("locations:master_data")
 
-    messages_list = item.messages.select_related("sender", "receiver")
-    return render(request, "chat/conversation.html", {
-        "item": item, "messages": messages_list, "is_owner": user.pk == item.seller_id,
-    })
-
-
-@login_required
-def notifications(request):
-    qs = request.user.notifications.all()
-    return render(request, "chat/notifications.html", {"notifications": qs})
+    context = {
+        "form": form,
+        "categories": Category.objects.all(),
+        "conditions": Condition.objects.all(),
+        "trade_modes": TradeMode.objects.all(),
+    }
+    return render(request, "locations/master_data.html", context)
