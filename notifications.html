@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}站内通知{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>站内通知</h2>
+  {% for n in notifications %}
+  <p>
+    <span class="muted">{{ n.created_at|date:"Y-m-d H:i" }}</span>
+    {{ n.title }}：{{ n.content }}
+    {% if not n.is_read %}<span class="msg info">未读</span>{% endif %}
+    {% if n.item_code %}<a href="{% url 'items:home' %}?q={{ n.item_code }}">查看商品</a>{% endif %}
+  </p>
+  {% empty %}<p class="muted">暂无通知。</p>{% endfor %}
+</div>
+{% endblock %}
