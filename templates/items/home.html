@@ -1,34 +1,47 @@
 {% extends "base.html" %}
-{% block title %}首页 / 浏览{% endblock %}
+{% block title %}{% if mine %}我的商品{% else %}首页{% endif %}{% endblock %}
 {% block content %}
 <div class="card">
+  {% if user.is_authenticated %}
+  <p>
+    {% if mine %}
+      <a class="btn secondary" href="{% url 'items:home' %}">返回公开商品</a>
+    {% else %}
+      <a class="btn secondary" href="{% url 'items:home' %}?mine=1">我的商品</a>
+    {% endif %}
+    {% if user.is_seller %}<a class="btn" href="{% url 'items:create' %}">发布商品</a>{% endif %}
+  </p>
+  {% endif %}
   <form method="get" style="display:flex;gap:10px;flex-wrap:wrap">
-    <input type="text" name="q" value="{{ keyword }}" placeholder="搜索标题" style="flex:2">
-    <select name="category">
+    {% if mine %}<input type="hidden" name="mine" value="1">{% endif %}
+    <input type="text" name="q" value="{{ keyword }}" placeholder="搜索商品编号、标题或描述" style="flex:2">
+    <select name="category" style="flex:1">
       <option value="">全部分类</option>
-      {% for c in categories %}<option value="{{ c.id }}" {% if selected_category == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+      {% for value, label in category_choices %}<option value="{{ value }}" {% if category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
-    <select name="condition">
-      <option value="">全部成色</option>
-      {% for c in conditions %}<option value="{{ c.id }}" {% if selected_condition == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
-    </select>
-    <select name="status">
+    <select name="status" style="flex:1">
       <option value="">全部状态</option>
-      {% for value, label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for value, label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button type="submit">筛选</button>
   </form>
+  {% if mine %}
+    <p class="muted">当前为你发布的 {{ items|length }} 件商品（含已成交、已下架与违规下架）；标有“下架申请待审核”的商品暂停成交操作。</p>
+  {% else %}
+    <p class="muted">当前共展示 {{ items|length }} 件商品；仅“在售”“咨询中”的商品公开展示。</p>
+  {% endif %}
 </div>
 <div class="grid">
   {% for item in items %}
   <div class="card">
     <h3><a href="{% url 'items:detail' item.pk %}" style="color:#2c5f8a">{{ item.title }}</a></h3>
-    <p class="muted">{{ item.code }}｜{{ item.get_status_display }}｜{{ item.category }}</p>
-    <p>价格：￥{{ item.price }}</p>
-    <p class="muted">卖家：{{ item.seller_nickname_snapshot|default:item.seller.username }}</p>
+    <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}{% if item.offline_pending %}（下架申请待审核）{% endif %}{% if item.status == "violation" %}（争议商品）{% endif %}{% if item.recommend_rank %}｜推荐位 {{ item.recommend_rank }}{% endif %}</p>
+    <p>价格：<strong>￥{{ item.price }}</strong></p>
+    <p class="muted">分类：{{ item.category_display }}{% if item.condition %}｜成色：{{ item.get_condition_display }}{% endif %}</p>
+    <p class="muted">卖家：{{ item.snapshot_nickname }}｜{{ item.created_at|date:"Y-m-d H:i" }}</p>
   </div>
   {% empty %}
-  <div class="card">暂无符合条件的商品。</div>
+  <div class="card">{% if mine %}你还没有发布过商品。{% else %}暂无符合条件的商品，可调整关键词或筛选条件后重试。{% endif %}</div>
   {% endfor %}
 </div>
 {% endblock %}

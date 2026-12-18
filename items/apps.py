@@ -1,0 +1,8 @@
+# -*- coding: utf-8 -*-
+from django.apps import AppConfig
+
+
+class ItemsConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "items"
+    verbose_name = "商品与交易"
