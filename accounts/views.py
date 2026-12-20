@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
+from . import security
 from .forms import AuditForm, LoginForm, ProfileForm, RegisterForm
 from .models import AuditRecord, User
 
@@ -27,6 +28,13 @@ def user_login(request):
     if request.user.is_authenticated:
         return redirect("items:home")
     form = LoginForm(request, data=request.POST or None)
+    username = (request.POST.get("username") or "").strip()
+
+    # 已处于锁定状态：直接拦截，不再校验密码。
+    if request.method == "POST" and username and security.is_locked(username):
+        messages.error(request, "账号因连续登录失败已被锁定，请 15 分钟后再试。")
+        return render(request, "accounts/login.html", {"form": form})
+
     if form.is_valid():
         user = form.get_user()
         if not user.is_active:
@@ -35,8 +43,15 @@ def user_login(request):
         if not user.can_business:
             messages.warning(request, f"账号当前状态：{user.get_audit_status_display()}，暂不能进入业务系统。")
             return render(request, "accounts/login.html", {"form": form})
+        security.clear_failure(username)
         login(request, user)
         return redirect("items:home")
+
+    # 登录失败：累计失败次数，达到阈值则写入锁定。
+    if request.method == "POST" and username:
+        security.record_failure(username)
+        if security.is_locked(username):
+            messages.error(request, "连续失败次数过多，账号已锁定 15 分钟。")
     return render(request, "accounts/login.html", {"form": form})
 
 

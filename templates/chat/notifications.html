@@ -8,7 +8,7 @@
     <span class="muted">{{ n.created_at|date:"Y-m-d H:i" }}</span>
     {{ n.title }}：{{ n.content }}
     {% if not n.is_read %}<span class="msg info">未读</span>{% endif %}
-    {% if n.item_code %}<a href="{% url 'items:home' %}?q={{ n.item_code }}">查看商品</a>{% endif %}
+    {% if n.item %}<a href="{% url 'items:home' %}?q={{ n.item.item_no }}">查看商品</a>{% endif %}
   </p>
   {% empty %}<p class="muted">暂无通知。</p>{% endfor %}
 </div>

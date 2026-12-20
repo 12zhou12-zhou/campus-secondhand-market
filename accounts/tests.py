@@ -46,3 +46,21 @@ class LoginTests(TestCase):
             "username": "seller1", "password": "pass12345",
         })
         self.assertFalse(resp.wsgi_request.user.is_authenticated)
+
+
+class LoginLockoutTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="lock1", role=User.ROLE_BUYER, phone="13800000009",
+            email="lock1@example.com", password="pass12345",
+            audit_status=User.STATUS_ACTIVE,
+        )
+
+    def test_five_failures_lock_account(self):
+        for _ in range(5):
+            self.client.post(reverse("accounts:login"), {"username": "lock1", "password": "wrong"})
+        # 第 6 次即使密码正确也应被锁定
+        resp = self.client.post(reverse("accounts:login"), {"username": "lock1", "password": "pass12345"})
+        self.assertFalse(resp.wsgi_request.user.is_authenticated)
+        messages = [m.message for m in resp.context["messages"]]
+        self.assertTrue(any("锁定" in m for m in messages))

@@ -27,4 +27,4 @@ def can_view_item(user, item) -> bool:
     if not item.is_terminal:
         return True
     # 终止商品：参与过该商品沟通的买家可查看历史记录。
-    return item.messages.filter(sender=user).exists()
+    return item.chat_messages.filter(sender=user).exists()

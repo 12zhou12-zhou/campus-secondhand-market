@@ -3,9 +3,9 @@
 {% block content %}
 <div class="card">
   <h2>商品沟通：{{ item.title }}</h2>
-  <p class="muted">{{ item.code }}｜{{ item.get_status_display }}</p>
+  <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}</p>
   <div style="margin:12px 0">
-    {% for m in messages %}
+    {% for m in message_list %}
       <p><strong>{{ m.sender.nickname|default:m.sender.username }}</strong> <span class="muted">{{ m.created_at|date:"H:i" }}</span>：{{ m.content }}</p>
     {% empty %}<p class="muted">暂无消息。</p>{% endfor %}
   </div>
