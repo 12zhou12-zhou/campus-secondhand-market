@@ -59,11 +59,15 @@
           <input name="reason" placeholder="调整原因（必填）" required style="width:120px">
           <button type="submit" class="btn secondary">保存推荐位</button>
         </form>
+        {% if item.can_violation %}
         <form method="post" action="{% url 'items:violation' item.pk %}">
           {% csrf_token %}
           <input name="reason" placeholder="违规原因（必填）" required style="width:180px">
           <button type="submit" class="btn danger">违规下架</button>
         </form>
+        {% else %}
+        <span class="muted">当前状态不可执行违规下架</span>
+        {% endif %}
         {% else %}
         <span class="muted">已终止，只读</span>
         {% endif %}

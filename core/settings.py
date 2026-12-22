@@ -10,8 +10,35 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def _load_dotenv(path: Path) -> None:
+    """加载项目根目录的 .env（KEY=VALUE 行，支持引号与 # 注释）。
+
+    已存在的环境变量优先，不会被 .env 覆盖；文件不存在或无法读取时忽略。
+    这样不额外引入依赖即可让 README 中的 ``cp .env.example .env`` 真正生效。
+    """
+    try:
+        if not path.is_file():
+            return
+        for raw in path.read_text(encoding="utf-8-sig").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            if key and key not in os.environ:
+                os.environ[key] = value
+    except OSError:
+        return
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+
 def _env(key: str, default: str = "") -> str:
-    """读取环境变量；本地开发可结合 python-dotenv，未安装时回退默认值。"""
+    """读取配置：环境变量（含 .env 加载结果）优先，否则回退默认值。"""
     return os.environ.get(key, default)
 
 

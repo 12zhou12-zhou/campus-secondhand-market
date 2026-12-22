@@ -7,12 +7,10 @@
 from decimal import Decimal
 
 from django import forms
+from locations.models import Category, Condition, TradeMode
 
 from .models import (
-    CATEGORY_CHOICES,
     CATEGORY_OTHER,
-    CONDITION_CHOICES,
-    TRADE_METHOD_CHOICES,
     Item,
 )
 
@@ -96,9 +94,20 @@ class ItemForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["category"].choices = [("", "请选择分类")] + list(CATEGORY_CHOICES)
-        self.fields["condition"].choices = [("", "未标注")] + list(CONDITION_CHOICES)
-        self.fields["trade_method"].choices = [("", "未标注")] + list(TRADE_METHOD_CHOICES)
+        # 分类 / 成色 / 交易方式统一读取 locations 中启用的基础资料，
+        # 管理员新增或停用后发布页即时生效；取值使用 slug / code，与模型常量对齐。
+        categories = Category.objects.filter(is_active=True).order_by("sort_order", "id")
+        conditions = Condition.objects.filter(is_active=True).order_by("sort_order", "id")
+        trade_modes = TradeMode.objects.filter(is_active=True).order_by("id")
+        self.fields["category"].choices = [("", "请选择分类")] + [
+            (obj.slug, obj.name) for obj in categories
+        ]
+        self.fields["condition"].choices = [("", "未标注")] + [
+            (obj.code, obj.name) for obj in conditions
+        ]
+        self.fields["trade_method"].choices = [("", "未标注")] + [
+            (obj.code, obj.name) for obj in trade_modes
+        ]
         self.fields["condition"].required = False
         self.fields["trade_method"].required = False
         self.fields["category_other"].required = False

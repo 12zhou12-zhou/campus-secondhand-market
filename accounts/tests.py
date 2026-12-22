@@ -173,3 +173,73 @@ class PasswordResetTests(TestCase):
     def test_login_page_links_to_reset(self):
         resp = self.client.get(reverse("accounts:login"))
         self.assertContains(resp, reverse("accounts:password_reset"))
+
+class RuntimeFixTests(TestCase):
+    """管理员初始化、登录回跳、找回邮件内容与审核通知的回归测试。"""
+
+    def test_create_superuser_sets_admin_role_and_active(self):
+        admin = User.objects.create_superuser(
+            username="rootadmin", email="root@example.com", password="pass12345", phone="13800000077"
+        )
+        self.assertEqual(admin.role, User.ROLE_ADMIN)
+        self.assertEqual(admin.audit_status, User.STATUS_ACTIVE)
+        self.assertTrue(admin.is_staff and admin.is_superuser and admin.can_business)
+
+    def test_create_superuser_requires_phone(self):
+        with self.assertRaises(ValueError):
+            User.objects.create_superuser(
+                username="rootadmin2", email="root2@example.com", password="pass12345"
+            )
+
+    def test_login_redirects_to_safe_next(self):
+        User.objects.create_user(
+            username="nextuser", role=User.ROLE_SELLER, phone="13800000078",
+            email="next@example.com", password="pass12345",
+            audit_status=User.STATUS_ACTIVE,
+        )
+        target = reverse("items:create")
+        resp = self.client.post(reverse("accounts:login") + "?next=" + target, {
+            "username": "nextuser", "password": "pass12345", "next": target,
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], target)
+        self.client.logout()
+        resp = self.client.post(reverse("accounts:login") + "?next=https://evil.example.com", {
+            "username": "nextuser", "password": "pass12345", "next": "https://evil.example.com",
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], reverse("items:home"))
+
+    def test_reset_mail_shows_valid_minutes_and_site_name(self):
+        User.objects.create_user(
+            username="mailuser", role=User.ROLE_BUYER, phone="13800000079",
+            email="mailuser@example.com", password="pass12345",
+            audit_status=User.STATUS_ACTIVE,
+        )
+        self.client.post(reverse("accounts:password_reset"), {"email": "mailuser@example.com"})
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        self.assertIn("60 分钟", body)
+        self.assertIn("校园闲置物品交易平台", body)
+
+    def test_audit_result_creates_notification(self):
+        from chat.models import Notification
+
+        admin = User.objects.create_user(
+            username="auditadmin", role=User.ROLE_ADMIN, phone="13800000080",
+            email="auditadmin@example.com", password="pass12345",
+            audit_status=User.STATUS_ACTIVE,
+        )
+        target = User.objects.create_user(
+            username="audittarget", role=User.ROLE_SELLER, phone="13800000081",
+            email="audittarget@example.com", password="pass12345",
+        )
+        self.client.force_login(admin)
+        resp = self.client.post(
+            reverse("accounts:audit_detail", args=[target.pk]),
+            {"result": User.STATUS_ACTIVE, "note": ""},
+        )
+        self.assertEqual(resp.status_code, 302)
+        notice = Notification.objects.filter(recipient=target, title="账号审核结果").first()
+        self.assertIsNotNone(notice)
+        self.assertIn("已通过", notice.content)

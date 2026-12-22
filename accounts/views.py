@@ -13,6 +13,7 @@ from django.contrib.auth.views import (
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods
 
 from . import security
@@ -47,22 +48,29 @@ def user_login(request):
         return redirect("items:home")
     form = LoginForm(request, data=request.POST or None)
     username = (request.POST.get("username") or "").strip()
+    next_value = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    context = {"form": form, "next": next_value}
 
     # 已处于锁定状态：直接拦截，不再校验密码。
     if request.method == "POST" and username and security.is_locked(username):
         messages.error(request, "账号因连续登录失败已被锁定，请 15 分钟后再试。")
-        return render(request, "accounts/login.html", {"form": form})
+        return render(request, "accounts/login.html", context)
 
     if form.is_valid():
         user = form.get_user()
         if not user.is_active:
             messages.error(request, "账号已停用，请联系管理员。")
-            return render(request, "accounts/login.html", {"form": form})
+            return render(request, "accounts/login.html", context)
         if not user.can_business:
             messages.warning(request, f"账号当前状态：{user.get_audit_status_display()}，暂不能进入业务系统。")
-            return render(request, "accounts/login.html", {"form": form})
+            return render(request, "accounts/login.html", context)
         security.clear_failure(username)
         login(request, user)
+        # 校验 next 为站内安全地址后回跳，否则回首页。
+        if next_value and url_has_allowed_host_and_scheme(
+            next_value, {request.get_host()}, require_https=request.is_secure()
+        ):
+            return redirect(next_value)
         return redirect("items:home")
 
     # 登录失败：累计失败次数，达到阈值则写入锁定。
@@ -70,7 +78,7 @@ def user_login(request):
         security.record_failure(username)
         if security.is_locked(username):
             messages.error(request, "连续失败次数过多，账号已锁定 15 分钟。")
-    return render(request, "accounts/login.html", {"form": form})
+    return render(request, "accounts/login.html", context)
 
 
 @require_http_methods(["POST"])
@@ -110,8 +118,12 @@ class PasswordResetRequestView(PasswordResetView):
             logger.exception("密码重置邮件发送失败，已按统一提示页兜底")
             return redirect(self.get_success_url())
 
-    def get_extra_email_context(self):
-        return {"site_name": "校园闲置物品交易平台", "ttl_minutes": settings.PASSWORD_RESET_TIMEOUT // 60}
+    # Django 5.2 的 PasswordResetView 读取类属性 ``extra_email_context``
+    # （不再调用 get_extra_email_context 方法），必须写成类属性才能传入模板。
+    extra_email_context = {
+        "site_name": "校园闲置物品交易平台",
+        "ttl_minutes": settings.PASSWORD_RESET_TIMEOUT // 60,
+    }
 
 
 class PasswordResetSentView(PasswordResetDoneView):
@@ -170,6 +182,14 @@ def audit_detail(request, pk):
         target.save()
         AuditRecord.objects.create(
             user=target, auditor=request.user, result=result, note=note
+        )
+        # 审核结果变化触发站内通知（对应 UC-19 通知事件）
+        from chat.models import notify
+        notify(
+            target,
+            "账号审核结果",
+            f"你的账号审核结果为“{target.get_audit_status_display()}”"
+            + (f"，说明：{note}" if note else "") + "。",
         )
         messages.success(request, "审核结果已保存。")
         return redirect("accounts:audit_list")
