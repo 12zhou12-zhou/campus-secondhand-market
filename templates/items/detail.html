@@ -11,6 +11,16 @@
     ｜成色：{% if item.condition %}{{ item.get_condition_display }}{% else %}未标注{% endif %}
     ｜交易方式：{% if item.trade_method %}{{ item.get_trade_method_display }}{% else %}未标注{% endif %}
   </p>
+  {% if item.images.all %}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+    {% for photo in item.images.all %}
+    <a href="{{ photo.image.url }}" target="_blank" rel="noopener" title="点击查看原图">
+      <img src="{{ photo.image.url }}" alt="{{ item.title }} 第 {{ forloop.counter }} 张图片"
+           style="width:160px;height:160px;object-fit:cover;border:1px solid #e3e6ea;border-radius:8px">
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
   <p>价格：<strong>￥{{ item.price }}</strong></p>
   <p>{{ item.description|linebreaks }}</p>
   <p class="muted">

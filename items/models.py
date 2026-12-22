@@ -12,13 +12,16 @@
   ``ItemNote``（补充说明）；发布时保存卖家昵称、学院年级等快照；
 - 状态变化、下架审核、违规下架、推荐位调整与评价隐藏写入不可覆盖的 ``ItemLog``。
 """
+import os
 from decimal import Decimal
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.utils import timezone
+from PIL import Image, UnidentifiedImageError
 
 # ---------------------------------------------------------------------------
 # 状态与字典常量（跨模块引用时直接 import 这些常量，避免魔法字符串）
@@ -855,3 +858,80 @@ class ItemLog(ImmutableRecordMixin, models.Model):
 
     def __str__(self):
         return f"{self.item.item_no} {self.get_action_display()}"
+
+# ---------------------------------------------------------------------------
+# 商品图片（AC-P1-01）：发布时可上传多张，服务端校验格式、体积与数量
+# ---------------------------------------------------------------------------
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+
+
+def _image_limits():
+    """读取上传限制；配置缺项时给保守默认值，避免 None 参与比较导致 500。"""
+    max_images = int(getattr(settings, "MAX_ITEM_IMAGES", 6) or 6)
+    max_bytes = int(getattr(settings, "MAX_UPLOAD_BYTES", 5 * 1024 * 1024) or 5 * 1024 * 1024)
+    return max(1, max_images), max(1, max_bytes)
+
+
+def item_image_path(instance, filename):
+    """生成安全文件名：只认白名单后缀，主体名改成 uuid，杜绝路径穿越与重名覆盖。"""
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in IMAGE_EXTENSIONS:
+        ext = ".jpg"
+    return f"items/{instance.item.item_no}/{uuid4().hex}{ext}"
+
+
+class ItemImage(models.Model):
+    """商品图片：一件商品最多 MAX_ITEM_IMAGES 张，按 position 顺序展示。"""
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="images", verbose_name="商品")
+    image = models.ImageField("图片", upload_to=item_image_path, max_length=255)
+    position = models.PositiveSmallIntegerField("排序", default=0)
+    created_at = models.DateTimeField("上传时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "商品图片"
+        verbose_name_plural = "商品图片"
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.item.item_no} 第 {self.position + 1} 张"
+
+
+def validate_item_images(files):
+    """校验待上传图片；不通过抛 ItemInputError（视图统一映射为 400）。"""
+    uploads = [f for f in (files or []) if f]
+    if not uploads:
+        return []
+    max_images, max_bytes = _image_limits()
+    if len(uploads) > max_images:
+        raise ItemInputError(f"最多上传 {max_images} 张图片，本次提交了 {len(uploads)} 张")
+    limit_mb = max_bytes / (1024 * 1024)
+    for upload in uploads:
+        name = getattr(upload, "name", "") or "未命名文件"
+        if os.path.splitext(name)[1].lower() not in IMAGE_EXTENSIONS:
+            raise ItemInputError(f"图片 {name} 格式不支持，只接受 JPG、PNG、WEBP")
+        if upload.size > max_bytes:
+            raise ItemInputError(f"图片 {name} 超过单张 {limit_mb:g}MB 的上限")
+        fmt = None
+        try:
+            upload.seek(0)
+            with Image.open(upload) as image:
+                fmt = image.format
+                image.verify()
+        except (UnidentifiedImageError, OSError, ValueError):
+            raise ItemInputError(f"文件 {name} 不是有效的图片，请重新选择")
+        finally:
+            upload.seek(0)
+        if fmt not in IMAGE_FORMATS:
+            raise ItemInputError(f"图片 {name} 的实际格式是 {fmt or '未知'}，只接受 JPG、PNG、WEBP")
+    return uploads
+
+
+def save_item_images(item, files):
+    """把已通过校验的图片写入 ItemImage，展示顺序与提交顺序一致。"""
+    return [
+        ItemImage.objects.create(item=item, image=upload, position=position)
+        for position, upload in enumerate(files)
+    ]

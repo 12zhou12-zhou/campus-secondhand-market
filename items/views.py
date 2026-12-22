@@ -9,6 +9,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -34,6 +35,8 @@ from .models import (
     InvalidTransition,
     OfflineRequest,
     Rating,
+    save_item_images,
+    validate_item_images,
 )
 
 
@@ -119,12 +122,12 @@ def home(request):
     mine = request.GET.get("mine") == "1" and request.user.is_authenticated
 
     if mine:
-        queryset = Item.objects.filter(seller=request.user).select_related("seller")
+        queryset = Item.objects.filter(seller=request.user).select_related("seller").prefetch_related("images")
         status_choices = STATUS_CHOICES
         if status in STATUS_LABELS:
             queryset = queryset.filter(status=status)
     else:
-        queryset = Item.objects.public().select_related("seller")
+        queryset = Item.objects.public().select_related("seller").prefetch_related("images")
         status_choices = [
             (ON_SALE, STATUS_LABELS[ON_SALE]),
             (CONSULTING, STATUS_LABELS[CONSULTING]),
@@ -246,7 +249,7 @@ def _detail_context(request, item, error=None):
 def detail(request, pk):
     """商品详情：按角色与对象归属限定可见范围，越权或隐藏对象返回 404。"""
     item = get_object_or_404(
-        Item.objects.visible_to(request.user).select_related("seller", "buyer"), pk=pk
+        Item.objects.visible_to(request.user).select_related("seller", "buyer").prefetch_related("images"), pk=pk
     )
     return render(request, "items/detail.html", _detail_context(request, item))
 
@@ -276,11 +279,20 @@ def create(request):
     if request.method == "POST":
         form = forms.ItemForm(request.POST)
         if form.is_valid():
+            data = dict(form.cleaned_data)
+            data.pop("images", None)  # 图片不是模型字段，走下面的独立校验与写入
+            uploads = request.FILES.getlist("images")
             try:
-                item = Item.publish(seller=actor, **form.cleaned_data)
+                uploads = validate_item_images(uploads)
+                with transaction.atomic():
+                    item = Item.publish(seller=actor, **data)
+                    save_item_images(item, uploads)
             except ItemError as exc:
                 return _error_response(request, exc)
-            messages.success(request, f"商品发布成功，商品编号 {item.item_no}，当前状态为在售。")
+            photo_note = f"，已上传 {len(uploads)} 张图片" if uploads else ""
+            messages.success(
+                request, f"商品发布成功，商品编号 {item.item_no}，当前状态为在售{photo_note}。"
+            )
             return redirect("items:detail", pk=item.pk)
     else:
         form = forms.ItemForm(initial={"contact": actor.contact})

@@ -6,7 +6,16 @@
 """
 from django.contrib import admin
 
-from .models import DealRecord, Item, ItemLog, ItemNote, ItemSequence, OfflineRequest, Rating
+from .models import (
+    DealRecord,
+    Item,
+    ItemImage,
+    ItemLog,
+    ItemNote,
+    ItemSequence,
+    OfflineRequest,
+    Rating,
+)
 
 
 class ItemNoteInline(admin.TabularInline):
@@ -29,6 +38,18 @@ class ItemLogInline(admin.TabularInline):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+
+class ItemImageInline(admin.TabularInline):
+    """商品图片只读展示：图片由卖家在发布时上传，后台不提供增删改。"""
+
+    model = ItemImage
+    extra = 0
+    can_delete = False
+    readonly_fields = ("image", "position", "created_at")
+
+    def has_add_permission(self, request, obj=None):
         return False
 
 
@@ -79,7 +100,7 @@ class ItemAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    inlines = [ItemNoteInline, ItemLogInline]
+    inlines = [ItemImageInline, ItemNoteInline, ItemLogInline]
 
     def has_add_permission(self, request):
         # 商品必须通过发布流程生成编号与快照，后台不直接新增
@@ -152,6 +173,19 @@ class ItemLogAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ItemImage)
+class ItemImageAdmin(admin.ModelAdmin):
+    list_display = ("item", "position", "image", "created_at")
+    search_fields = ("item__item_no", "item__title")
+    readonly_fields = ("item", "image", "position", "created_at")
+
+    def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):

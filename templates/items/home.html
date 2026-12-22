@@ -34,6 +34,14 @@
 <div class="grid">
   {% for item in items %}
   <div class="card">
+    {% with cover=item.images.first %}
+      {% if cover %}
+      <a href="{% url 'items:detail' item.pk %}">
+        <img src="{{ cover.image.url }}" alt="{{ item.title }}"
+             style="width:100%;height:150px;object-fit:cover;border-radius:8px;margin-bottom:8px">
+      </a>
+      {% endif %}
+    {% endwith %}
     <h3><a href="{% url 'items:detail' item.pk %}" style="color:#2c5f8a">{{ item.title }}</a></h3>
     <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}{% if item.offline_pending %}（下架申请待审核）{% endif %}{% if item.status == "violation" %}（争议商品）{% endif %}{% if item.recommend_rank %}｜推荐位 {{ item.recommend_rank }}{% endif %}</p>
     <p>价格：<strong>￥{{ item.price }}</strong></p>

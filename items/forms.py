@@ -17,8 +17,42 @@ from .models import (
 )
 
 
+class MultipleImageInput(forms.FileInput):
+    """允许多选的原生文件输入框（Django 的 ClearableFileInput 在 5.x 禁止多选）。"""
+
+    allow_multiple_selected = True
+
+
+class MultipleImageField(forms.FileField):
+    """多图字段：只做“非空文件、文件名长度”这类基础校验，业务校验在模型层。"""
+
+    widget = MultipleImageInput
+
+    def clean(self, data, initial=None):
+        if not isinstance(data, (list, tuple)):
+            data = [] if data in self.empty_values else [data]
+        cleaned = []
+        for item in data:
+            value = super(MultipleImageField, self).clean(item, initial)
+            if value:
+                cleaned.append(value)
+        return cleaned
+
+
 class ItemForm(forms.ModelForm):
-    """商品发布表单：分类、标题、描述、价格、成色、交易方式与联系方式。"""
+    """商品发布表单：分类、标题、描述、价格、成色、交易方式、联系方式与图片。
+
+    ``images`` 不是模型字段：多文件上传在视图里用 ``request.FILES.getlist`` 取，
+    格式、体积与数量校验交给 ``models.validate_item_images``，避免与
+    ``Item.publish`` 的关键字参数混在一起。
+    """
+
+    images = MultipleImageField(
+        label="商品图片",
+        required=False,
+        widget=MultipleImageInput(attrs={"accept": "image/*"}),
+        help_text="可不传；最多 6 张，单张不超过 5MB，支持 JPG、PNG、WEBP",
+    )
 
     price = forms.DecimalField(
         label="价格（元）",

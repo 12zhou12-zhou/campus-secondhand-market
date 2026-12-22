@@ -7,12 +7,18 @@
 """
 from datetime import timedelta
 from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
+import shutil
+import tempfile
 from unittest import mock
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image as PillowImage
 
 from accounts.models import User
 
@@ -35,6 +41,7 @@ from .models import (
     STATUS_CHOICES,
     VIOLATION,
     Item,
+    ItemImage,
     InvalidTransition,
     ItemImmutableError,
     ItemInputError,
@@ -1062,3 +1069,108 @@ class HttpMethodTests(BaseItemTestCase):
         self.client.force_login(self.admin)
         resp = self.client.get(reverse("items:hide_rating", args=[rating.pk]))
         self.assertEqual(resp.status_code, 405)
+
+
+# ---------------------------------------------------------------------------
+# 商品图片上传（AC-P1-01）
+# ---------------------------------------------------------------------------
+
+TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix="campus-media-")
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class ItemImageTests(BaseItemTestCase):
+    """图片上传：保存与排序、数量/体积/格式校验、详情与首页渲染。"""
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEST_MEDIA_ROOT, ignore_errors=True)
+
+    def image(self, name="photo.png", fmt="PNG", color=(180, 40, 40), size=(12, 12), noise=False):
+        buffer = BytesIO()
+        if noise:
+            # 噪点图压缩率低，用来构造“体积超限”的真实图片
+            PillowImage.effect_noise(size, 64).convert("RGB").save(buffer, format=fmt)
+        else:
+            PillowImage.new("RGB", size, color).save(buffer, format=fmt)
+        return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+    def payload(self, **overrides):
+        data = {
+            "category": CATEGORY_TEXTBOOK,
+            "category_other": "",
+            "title": "高等数学教材",
+            "description": "九成新，无笔记，含习题册",
+            "price": "25.00",
+            "condition": CONDITION_GOOD,
+            "trade_method": "meet",
+            "contact": "13800000001",
+        }
+        data.update(overrides)
+        return data
+
+    def post_with_images(self, files):
+        self.client.force_login(self.seller)
+        return self.client.post(reverse("items:create"), {**self.payload(), "images": files})
+
+    def test_publish_saves_images_in_submit_order(self):
+        resp = self.post_with_images([self.image("a.png"), self.image("b.png", color=(20, 20, 180))])
+        self.assertEqual(resp.status_code, 302)
+        item = Item.objects.get()
+        photos = list(item.images.all())
+        self.assertEqual(len(photos), 2)
+        self.assertEqual([photo.position for photo in photos], [0, 1])
+        for photo in photos:
+            # 文件名被重写为 uuid，避免重名覆盖与路径穿越
+            self.assertTrue(photo.image.name.startswith(f"items/{item.item_no}/"))
+            self.assertTrue(photo.image.name.endswith(".png"))
+            self.assertTrue(Path(photo.image.path).exists())
+        detail = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertContains(detail, "/media/items/")
+
+    def test_publish_without_images_keeps_working(self):
+        self.client.force_login(self.seller)
+        resp = self.client.post(reverse("items:create"), self.payload())
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(Item.objects.get().images.count(), 0)
+
+    def test_more_than_six_images_rejected_without_creating_item(self):
+        resp = self.post_with_images([self.image(f"{index}.png") for index in range(7)])
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "最多上传 6 张图片", status_code=400)
+        self.assertEqual(Item.objects.count(), 0)
+        self.assertEqual(ItemImage.objects.count(), 0)
+
+    def test_oversize_image_rejected(self):
+        with self.settings(MAX_UPLOAD_BYTES=1024):
+            resp = self.post_with_images([self.image(size=(64, 64), noise=True)])
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "上限", status_code=400)
+        self.assertEqual(Item.objects.count(), 0)
+
+    def test_fake_image_content_rejected(self):
+        fake = SimpleUploadedFile("fake.jpg", b"this is not a real image", content_type="image/jpeg")
+        resp = self.post_with_images([fake])
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "不是有效的图片", status_code=400)
+        self.assertEqual(Item.objects.count(), 0)
+
+    def test_unsupported_extension_rejected(self):
+        upload = self.image("photo.gif", fmt="GIF")
+        resp = self.post_with_images([upload])
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "格式不支持", status_code=400)
+        self.assertEqual(Item.objects.count(), 0)
+
+    def test_detail_page_renders_uploaded_image(self):
+        item = self.publish()
+        ItemImage.objects.create(item=item, image=self.image("cover.png"), position=0)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertContains(resp, f"/media/items/{item.item_no}/")
+
+    def test_home_lists_cover_thumbnail(self):
+        item = self.publish()
+        ItemImage.objects.create(item=item, image=self.image("cover.png"), position=0)
+        resp = self.client.get(reverse("items:home"))
+        self.assertContains(resp, f"/media/items/{item.item_no}/")
