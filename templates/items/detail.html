@@ -94,7 +94,7 @@
   {% endif %}
 
   {% if can_chat %}
-  <p><a class="btn secondary" href="{% url 'chat:conversation' item.pk %}">进入商品沟通</a></p>
+  <p><a class="btn secondary" href="{% url 'chat:conversation' item.pk %}">{% if can_start_chat %}联系卖家（发送首条消息即发起咨询）{% else %}进入商品沟通{% endif %}</a></p>
   {% endif %}
 </div>
 {% endif %}

@@ -70,6 +70,9 @@ def can_view_conversation(item, user) -> bool:
     """
     if not getattr(user, "is_authenticated", False):
         return False
+    # 待审核 / 待补充 / 未通过账号不进入业务沟通（与 items 视图 can_business 口径一致）
+    if not getattr(user, "can_business", False):
+        return False
     if getattr(user, "is_admin", False):
         return False
     if is_participant(item, user):
@@ -227,7 +230,8 @@ class Notification(models.Model):
     class Meta:
         verbose_name = "站内通知"
         verbose_name_plural = "站内通知"
-        ordering = ["-created_at", "-id"]
+        # 合并后的未读消息通知会刷新 updated_at，按它排序可让新的提醒排在前面
+        ordering = ["-updated_at", "-id"]
         indexes = [
             models.Index(fields=["recipient", "is_read"], name="chat_notice_recipient_read_idx"),
         ]

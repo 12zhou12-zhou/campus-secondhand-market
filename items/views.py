@@ -211,7 +211,28 @@ def _detail_context(request, item, error=None):
             and item.status == SOLD
             and not item.ratings.filter(rater_id=user.pk).exists()
         ),
-        "can_chat": authenticated and not item.is_terminal and (is_seller or is_buyer),
+        # 与 chat.models.can_view_conversation 同一口径：参与方可进入；
+        # 在售商品上尚无咨询买家的登录用户也可先进入沟通页，首条消息即发起咨询。
+        "can_chat": (
+            authenticated
+            and getattr(user, "can_business", False)
+            and not is_admin
+            and not item.is_terminal
+            and (
+                is_seller
+                or is_buyer
+                or (item.status == ON_SALE and item.buyer_id is None)
+            )
+        ),
+        # 入口文案区分“进入已有沟通”与“首条消息即发起咨询”
+        "can_start_chat": (
+            authenticated
+            and getattr(user, "can_business", False)
+            and not is_admin
+            and item.status == ON_SALE
+            and not is_seller
+            and item.buyer_id is None
+        ),
         "note_form": forms.NoteForm(),
         "reject_form": forms.RejectDealForm(),
         "deal_form": forms.DealForm(),

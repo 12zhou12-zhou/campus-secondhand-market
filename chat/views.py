@@ -24,7 +24,6 @@ from .models import (
     Notification,
     can_send,
     can_view_conversation,
-    is_participant,
     notify_new_message,
     readonly_reason,
 )
@@ -122,7 +121,7 @@ def notifications(request):
     notice_list = (
         Notification.objects.filter(recipient=actor)
         .select_related("item")
-        .order_by("-created_at", "-id")
+        .order_by("-updated_at", "-id")
     )
     return render(
         request,

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """账号视图：注册、登录退出、找回密码、资料、身份审核。"""
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -23,6 +25,8 @@ from .forms import (
     SetNewPasswordForm,
 )
 from .models import AuditRecord, User
+
+logger = logging.getLogger(__name__)
 
 
 @require_http_methods(["GET", "POST"])
@@ -98,7 +102,13 @@ class PasswordResetRequestView(PasswordResetView):
             return self.render_to_response(
                 self.get_context_data(form=form), status=429
             )
-        return super().form_valid(form)
+        # 发信失败（SMTP 不可达等）也照常跳转到统一提示页：否则未注册邮箱“不报错”、
+        # 已注册邮箱“报 500”，等于把邮箱是否注册暴露出去。异常只写日志。
+        try:
+            return super().form_valid(form)
+        except Exception:
+            logger.exception("密码重置邮件发送失败，已按统一提示页兜底")
+            return redirect(self.get_success_url())
 
     def get_extra_email_context(self):
         return {"site_name": "校园闲置物品交易平台", "ttl_minutes": settings.PASSWORD_RESET_TIMEOUT // 60}

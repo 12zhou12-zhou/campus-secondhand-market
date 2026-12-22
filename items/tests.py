@@ -397,6 +397,36 @@ class HomeAndDetailTests(BaseItemTestCase):
         self.assertContains(resp, reverse("items:add_note", args=[item.pk]))
         self.assertNotContains(resp, reverse("items:inquire", args=[item.pk]))
 
+    def test_detail_offers_chat_entry_with_state_specific_label(self):
+        """沟通入口与 chat 权限同口径：在售可先联系，咨询后进入会话；他人已咨询、管理员与未审核账号不显示。"""
+        item = self.publish()
+        chat_url = reverse("chat:conversation", args=[item.pk])
+
+        self.client.force_login(self.other_buyer)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertContains(resp, chat_url)
+        self.assertContains(resp, "联系卖家（发送首条消息即发起咨询）")
+
+        self.consult(item, self.other_buyer)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertContains(resp, "进入商品沟通")
+
+        # 商品已有咨询买家时，另一位买家看不到沟通入口（与 chat 视图 403 一致）
+        self.client.force_login(self.buyer)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertNotContains(resp, chat_url)
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertNotContains(resp, chat_url)
+
+        pending_buyer = make_user(
+            "pending_buyer1", User.ROLE_BUYER, audit_status=User.STATUS_PENDING
+        )
+        self.client.force_login(pending_buyer)
+        resp = self.client.get(reverse("items:detail", args=[item.pk]))
+        self.assertNotContains(resp, chat_url)
+
 
 class NoteTests(BaseItemTestCase):
     def test_seller_adds_note_append_only(self):

@@ -120,8 +120,8 @@ EMAIL_HOST_PASSWORD = _env("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = _env("EMAIL_USE_TLS", "false").lower() in ("1", "true", "yes")
 DEFAULT_FROM_EMAIL = _env("DEFAULT_FROM_EMAIL", "no-reply@campus.local")
 
-# 找回密码：重置链接 30 分钟内有效且只能使用一次；同一邮箱 10 分钟内最多申请 3 次。
-PASSWORD_RESET_TIMEOUT = 30 * 60
+# 找回密码：重置链接 1 小时内有效且只能使用一次（对齐需求 AC-P0-18）；同一邮箱 10 分钟内最多申请 3 次。
+PASSWORD_RESET_TIMEOUT = 60 * 60
 PASSWORD_RESET_WINDOW_MINUTES = 10
 PASSWORD_RESET_LIMIT = 3
 

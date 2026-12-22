@@ -20,7 +20,6 @@ from items.models import (
     CONDITION_GOOD,
     CONSULTING,
     OFFLINE,
-    ON_SALE,
     PENDING_CONFIRM,
     SOLD,
     Item,
@@ -34,6 +33,7 @@ from .models import (
     ChatStateError,
     Message,
     Notification,
+    can_view_conversation,
 )
 
 PHONE_SEQ = {"n": 0}
@@ -157,6 +157,15 @@ class ParticipantTests(BaseChatTestCase):
         item = self.publish(seller=pending_seller)
         self.client.force_login(pending_seller)
         self.assertEqual(self.client.get(self.url(item)).status_code, 403)
+
+    def test_domain_permission_requires_approved_account(self):
+        """领域函数自身也拦未审核账号，避免其他调用方漏掉账号可用性校验。"""
+        item = self.publish()
+        pending_buyer = make_user(
+            "chat_pending_buyer", User.ROLE_BUYER, audit_status=User.STATUS_PENDING
+        )
+        self.assertFalse(can_view_conversation(item, pending_buyer))
+        self.assertTrue(can_view_conversation(item, self.buyer))
 
 
 class ReadonlyStateTests(BaseChatTestCase):
