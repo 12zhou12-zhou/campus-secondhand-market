@@ -345,3 +345,41 @@ class NotificationTests(BaseChatTestCase):
 
         item = self.pending_confirm(self.publish(title="耳机"))
         self.assertIsNone(notify_pending_deal(item))
+
+
+class RealtimePollingTests(BaseChatTestCase):
+    """短轮询接口：增量消息、参与者权限与匿名拦截。"""
+
+    def test_messages_json_incremental_and_permissions(self):
+        item = self.publish()
+        self.consult(item)
+        message = Message.post(item, self.buyer, "教材还在吗？")
+        url = reverse("chat:messages", args=[item.pk])
+
+        self.client.force_login(self.buyer)
+        data = self.client.get(url, {"after": 0}).json()
+        self.assertEqual(len(data["messages"]), 1)
+        self.assertEqual(data["messages"][0]["id"], message.id)
+        self.assertTrue(data["messages"][0]["is_mine"])
+        self.assertEqual(data["messages"][0]["content"], "教材还在吗？")
+
+        self.client.force_login(self.seller)
+        data = self.client.get(url, {"after": message.id}).json()
+        self.assertEqual(data["messages"], [])
+        self.assertEqual(data["item_status"], CONSULTING)
+
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_conversation_page_has_polling_markup(self):
+        item = self.publish()
+        self.consult(item)
+        self.client.force_login(self.buyer)
+        resp = self.client.get(reverse("chat:conversation", args=[item.pk]))
+        html = resp.content.decode()
+        self.assertIn("data-poll-url", html)
+        self.assertIn("chat-live-state", html)
+        self.assertIn(reverse("chat:messages", args=[item.pk]), html)

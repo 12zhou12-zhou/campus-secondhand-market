@@ -1079,6 +1079,54 @@ TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix="campus-media-")
 
 
 @override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class MasterDataLinkageTests(BaseItemTestCase):
+    """基础资料联动：发布表单读取 locations 启用项，管理端可新增并即时生效。"""
+
+    def test_publish_form_reads_active_master_data(self):
+        from locations.models import Category, Condition, TradeMode
+
+        from .forms import ItemForm
+
+        Category.objects.create(name="运动器材", slug="sports", is_active=True)
+        Category.objects.filter(slug="clothing").update(is_active=False)
+        Condition.objects.create(name="十成新", code="brand_new", is_active=True)
+        TradeMode.objects.create(name="快递", code="express", is_active=True)
+
+        form = ItemForm()
+        category_values = [v for v, _ in form.fields["category"].choices]
+        self.assertIn("sports", category_values)
+        self.assertNotIn("clothing", category_values)
+        condition_values = [v for v, _ in form.fields["condition"].choices]
+        self.assertIn("brand_new", condition_values)
+        self.assertIn("八成新", [label for _, label in form.fields["condition"].choices])
+        self.assertIn("express", [v for v, _ in form.fields["trade_method"].choices])
+
+    def test_admin_added_category_appears_on_publish_page(self):
+        from locations.models import Category
+
+        admin = make_user("mdadmin", User.ROLE_ADMIN)
+        self.client.force_login(admin)
+        resp = self.client.post(reverse("locations:master_data"), {"category_name": "运动器材"})
+        self.assertEqual(resp.status_code, 302)
+        cat = Category.objects.get(name="运动器材")
+        self.assertTrue(cat.slug and len(cat.slug) <= 16)
+
+        seller = make_user("mdseller", User.ROLE_SELLER)
+        self.client.force_login(seller)
+        html = self.client.get(reverse("items:create")).content.decode()
+        self.assertIn("运动器材", html)
+        self.assertIn(f'value="{cat.slug}"', html)
+
+    def test_violation_button_hidden_for_pending_confirm(self):
+        item = self.publish()
+        self.pending_confirm(item)
+        admin = make_user("vadm", User.ROLE_ADMIN)
+        self.client.force_login(admin)
+        html = self.client.get(reverse("items:manage")).content.decode()
+        self.assertIn("当前状态不可执行违规下架", html)
+        self.assertNotIn(reverse("items:violation", args=[item.pk]), html)
+
+
 class ItemImageTests(BaseItemTestCase):
     """图片上传：保存与排序、数量/体积/格式校验、详情与首页渲染。"""
 

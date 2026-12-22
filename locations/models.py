@@ -25,9 +25,10 @@ class Category(models.Model):
 
 
 class Condition(models.Model):
-    """成色标准，如全新、九成新、七成新、有使用痕迹。"""
+    """成色标准，如全新、九成新、八成新、七成新、有明显使用痕迹。"""
 
     name = models.CharField("成色名称", max_length=30, unique=True)
+    code = models.CharField("标识", max_length=16, unique=True)
     is_active = models.BooleanField("启用", default=True)
     sort_order = models.PositiveIntegerField("排序", default=0)
 
@@ -41,9 +42,10 @@ class Condition(models.Model):
 
 
 class TradeMode(models.Model):
-    """交易方式偏好，如面交、自提、均可。"""
+    """交易方式偏好，如面交、自提、面交或自提。"""
 
     name = models.CharField("交易方式", max_length=30, unique=True)
+    code = models.CharField("标识", max_length=16, unique=True)
     is_active = models.BooleanField("启用", default=True)
 
     class Meta:

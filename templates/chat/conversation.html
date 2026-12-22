@@ -1,5 +1,64 @@
 {% extends "base.html" %}
-{% block title %}沟通 - {{ item.title }}{% endblock %}
+{% block title %}沟通 - {{ item.title }}<script>
+(function () {
+  var card = document.getElementById('chat-card');
+  if (!card || !window.fetch) { return; }
+  var list = document.getElementById('chat-message-list');
+  var live = document.getElementById('chat-live-state');
+  var lastId = parseInt(card.getAttribute('data-last-id') || '0', 10) || 0;
+  var status = card.getAttribute('data-status');
+  var canSend = card.getAttribute('data-can-send');
+  var pollUrl = card.getAttribute('data-poll-url');
+  var polling = false;
+
+  function appendMessage(m) {
+    var p = document.createElement('p');
+    p.className = 'chat-message';
+    p.setAttribute('data-id', m.id);
+    var strong = document.createElement('strong');
+    strong.textContent = m.sender + (m.is_mine ? '（我）' : '');
+    var time = document.createElement('span');
+    time.className = 'muted';
+    time.textContent = ' ' + m.time;
+    var br = document.createElement('br');
+    var content = document.createElement('span');
+    content.style.whiteSpace = 'pre-wrap';
+    content.textContent = m.content;
+    p.appendChild(strong);
+    p.appendChild(time);
+    p.appendChild(br);
+    p.appendChild(content);
+    var empty = document.getElementById('chat-empty');
+    if (empty) { empty.remove(); }
+    list.appendChild(p);
+    if (m.id > lastId) { lastId = m.id; }
+  }
+
+  function poll() {
+    if (polling) { return; }
+    polling = true;
+    fetch(pollUrl + '?after=' + encodeURIComponent(lastId), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (resp) {
+      if (!resp.ok) { return null; }
+      return resp.json();
+    }).then(function (data) {
+      if (!data) { return; }
+      (data.messages || []).forEach(appendMessage);
+      if (data.item_status !== status || String(data.can_send) !== canSend) {
+        window.location.reload();
+        return;
+      }
+      if (live) { live.textContent = '消息已自动刷新（' + data.server_time + ' 同步）'; }
+    }).catch(function () { /* 网络波动时由下一次轮询重试 */ })
+      .then(function () { polling = false; });
+  }
+
+  setInterval(poll, 2000);
+  poll();
+})();
+</script>
+{% endblock %}
 {% block content %}
 <div class="card">
   <h2>商品沟通：{{ item.title }}</h2>
@@ -13,20 +72,27 @@
   </p>
 </div>
 
-<div class="card">
+<div class="card" id="chat-card"
+     data-poll-url="{% url 'chat:messages' item.pk %}"
+     data-last-id="{{ last_message_id }}"
+     data-status="{{ item.status }}"
+     data-can-send="{{ can_send|yesno:'1,0' }}">
   <h3>沟通记录</h3>
+  <div id="chat-message-list">
   {% for m in message_list %}
-    <p>
+    <p class="chat-message" data-id="{{ m.id }}">
       <strong>
         {{ m.sender.nickname|default:m.sender.username }}
         {% if m.sender == user %}（我）{% endif %}
       </strong>
-      <span class="muted">{{ m.created_at|date:"Y-m-d H:i" }}</span>
-      <br>{{ m.content|linebreaksbr }}
+      <span class="muted">{{ m.created_at|date:"m-d H:i" }}</span>
+      <br><span style="white-space:pre-wrap">{{ m.content }}</span>
     </p>
   {% empty %}
-    <p class="muted">暂无消息。{% if not is_owner %}发送第一条消息即同时发起咨询，商品进入“咨询中”。{% endif %}</p>
+    <p class="muted" id="chat-empty">暂无消息。{% if not is_owner %}发送第一条消息即同时发起咨询，商品进入“咨询中”。{% endif %}</p>
   {% endfor %}
+  </div>
+  <p class="muted" id="chat-live-state">消息每 2 秒自动刷新。</p>
 </div>
 
 <div class="card">
@@ -46,4 +112,63 @@
     <p class="msg info">{{ readonly_reason }}</p>
   {% endif %}
 </div>
+<script>
+(function () {
+  var card = document.getElementById('chat-card');
+  if (!card || !window.fetch) { return; }
+  var list = document.getElementById('chat-message-list');
+  var live = document.getElementById('chat-live-state');
+  var lastId = parseInt(card.getAttribute('data-last-id') || '0', 10) || 0;
+  var status = card.getAttribute('data-status');
+  var canSend = card.getAttribute('data-can-send');
+  var pollUrl = card.getAttribute('data-poll-url');
+  var polling = false;
+
+  function appendMessage(m) {
+    var p = document.createElement('p');
+    p.className = 'chat-message';
+    p.setAttribute('data-id', m.id);
+    var strong = document.createElement('strong');
+    strong.textContent = m.sender + (m.is_mine ? '（我）' : '');
+    var time = document.createElement('span');
+    time.className = 'muted';
+    time.textContent = ' ' + m.time;
+    var br = document.createElement('br');
+    var content = document.createElement('span');
+    content.style.whiteSpace = 'pre-wrap';
+    content.textContent = m.content;
+    p.appendChild(strong);
+    p.appendChild(time);
+    p.appendChild(br);
+    p.appendChild(content);
+    var empty = document.getElementById('chat-empty');
+    if (empty) { empty.remove(); }
+    list.appendChild(p);
+    if (m.id > lastId) { lastId = m.id; }
+  }
+
+  function poll() {
+    if (polling) { return; }
+    polling = true;
+    fetch(pollUrl + '?after=' + encodeURIComponent(lastId), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (resp) {
+      if (!resp.ok) { return null; }
+      return resp.json();
+    }).then(function (data) {
+      if (!data) { return; }
+      (data.messages || []).forEach(appendMessage);
+      if (data.item_status !== status || String(data.can_send) !== canSend) {
+        window.location.reload();
+        return;
+      }
+      if (live) { live.textContent = '消息已自动刷新（' + data.server_time + ' 同步）'; }
+    }).catch(function () { /* 网络波动时由下一次轮询重试 */ })
+      .then(function () { polling = false; });
+  }
+
+  setInterval(poll, 2000);
+  poll();
+})();
+</script>
 {% endblock %}

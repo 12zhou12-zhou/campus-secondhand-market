@@ -8,8 +8,10 @@
 from urllib.parse import quote
 
 from django.contrib import messages
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from items.models import Item, ItemError
@@ -98,17 +100,68 @@ def conversation(request, pk):
     # 打开会话即视为已读：该商品相关未读通知一并置为已读。
     Notification.mark_item_read(actor, item)
 
+    message_list = list(
+        item.chat_messages.select_related("sender").order_by("created_at", "id")
+    )
+    last_message_id = max((m.id for m in message_list), default=0)
     return render(
         request,
         "chat/conversation.html",
         {
             "item": item,
-            "message_list": item.chat_messages.select_related("sender").order_by("created_at", "id"),
+            "message_list": message_list,
+            "last_message_id": last_message_id,
             "is_owner": item.is_seller(actor),
             "can_send": can_send(item, actor),
             "readonly_reason": readonly_reason(item, actor),
             "max_length": MAX_MESSAGE_LENGTH,
         },
+    )
+
+
+@require_http_methods(["GET"])
+def messages_json(request, pk):
+    """短轮询接口：返回 ``after`` 之后的新消息，供沟通页自动刷新（UC-16）。
+
+    默认 2 秒轮询一次，满足“双方在线且服务端成功时 p95 不超过 3 秒”的要求；
+    只返回参与者可读的消息，不改变任何业务状态。
+    """
+    user = request.user
+    if not user.is_authenticated:
+        return JsonResponse({"detail": "请先登录"}, status=401)
+    if not getattr(user, "can_business", False):
+        return JsonResponse({"detail": "账号暂不可用"}, status=403)
+    item = get_object_or_404(
+        Item.objects.visible_to(user).select_related("seller", "buyer"), pk=pk
+    )
+    if not can_view_conversation(item, user):
+        return JsonResponse(
+            {"detail": "只有该商品的卖家或咨询买家可以查看沟通记录"}, status=403
+        )
+    try:
+        after = int(request.GET.get("after") or 0)
+    except (TypeError, ValueError):
+        after = 0
+    new_messages = item.chat_messages.filter(id__gt=after).select_related("sender").order_by("id")
+    payload = [
+        {
+            "id": message.id,
+            "sender": message.sender.nickname or message.sender.username,
+            "is_mine": message.sender_id == user.pk,
+            "time": timezone.localtime(message.created_at).strftime("%m-%d %H:%M"),
+            "content": message.content,
+        }
+        for message in new_messages
+    ]
+    return JsonResponse(
+        {
+            "messages": payload,
+            "item_status": item.status,
+            "status_label": item.get_status_display(),
+            "can_send": can_send(item, user),
+            "readonly_reason": readonly_reason(item, user),
+            "server_time": timezone.localtime().strftime("%H:%M:%S"),
+        }
     )
 
 

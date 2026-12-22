@@ -16,6 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from accounts.models import User
+
 from . import forms
 from .models import (
     CATEGORY_CHOICES,
@@ -101,6 +103,21 @@ def _profile_complete(user):
         (value or "").strip()
         for value in (user.nickname, user.college, user.contact, user.phone)
     )
+
+
+def _notify(recipient, title, content="", item=None):
+    """写入站内通知（领域异常在 chat.models 中定义，此处延迟导入避免模块环）。"""
+    if recipient is None:
+        return None
+    from chat.models import notify
+
+    return notify(recipient, title, content, item=item)
+
+
+def _notify_admins(title, content="", item=None):
+    """向全部管理员发送站内通知（如新的下架申请待审核）。"""
+    for admin_user in User.objects.filter(role=User.ROLE_ADMIN):
+        _notify(admin_user, title, content, item=item)
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +342,9 @@ def inquire(request, pk):
     """买家发起咨询：在售 -> 咨询中。"""
     def handler(item, actor, data):
         item.inquire(actor)
+        buyer_name = actor.nickname or actor.username
+        _notify(item.seller, "有买家发起咨询",
+                f"{buyer_name} 咨询了你的商品《{item.title}》（{item.item_no}），请及时回复。", item=item)
 
     return _run_action(request, pk, forms.EmptyForm(request.POST), handler, "已发起咨询，商品进入咨询中。")
 
@@ -343,6 +363,8 @@ def mark_deal(request, pk):
     """卖家标记成交：咨询中 -> 待买家确认。"""
     def handler(item, actor, data):
         item.mark_deal(actor, data["note"])
+        _notify(item.buyer, "卖家已标记成交，请确认",
+                f"卖家已将《{item.title}》（{item.item_no}）标记为成交，请进入商品详情确认或反馈未成交。", item=item)
 
     return _run_action(
         request, pk, forms.DealForm(request.POST), handler, "已标记成交，等待买家确认。"
@@ -354,6 +376,8 @@ def confirm_deal(request, pk):
     """买家确认已成交：待买家确认 -> 已成交。"""
     def handler(item, actor, data):
         item.confirm_deal(actor)
+        _notify(item.seller, "买家已确认成交",
+                f"买家已确认《{item.title}》（{item.item_no}）成交，交易完成。", item=item)
 
     return _run_action(
         request, pk, forms.EmptyForm(request.POST), handler, "已确认成交，商品进入已成交状态。"
@@ -365,6 +389,8 @@ def reject_deal(request, pk):
     """买家反馈未成交：待买家确认 -> 咨询中。"""
     def handler(item, actor, data):
         item.reject_deal(actor, data["reason"])
+        _notify(item.seller, "买家反馈未成交",
+                f"买家反馈《{item.title}》（{item.item_no}）未成交，原因：{data['reason']}。商品已退回咨询中。", item=item)
 
     return _run_action(
         request,
@@ -382,6 +408,11 @@ def offline(request, pk):
         offline_request = item.request_offline(actor, data["reason"])
         if offline_request is None:
             return "商品已下架，不再公开展示。"
+        _notify_admins(
+            "新的下架申请待审核",
+            f"商品《{item.title}》（{item.item_no}）申请下架，原因：{data['reason']}，请到商品管理审核。",
+            item=item,
+        )
         return "已提交下架申请，等待管理员审核；审核期间暂停成交操作。"
 
     return _run_action(request, pk, forms.OfflineForm(request.POST), handler, "")
@@ -473,12 +504,20 @@ def review_offline(request, pk):
     if request.method == "POST":
         if not form.is_valid():
             return _render_error(request, "输入有误", _form_error_text(form), 400)
+        approved = form.cleaned_data["action"] == "approve"
         try:
-            offline_request.review(
-                actor, form.cleaned_data["action"] == "approve", form.cleaned_data.get("review_note", "")
-            )
+            offline_request.review(actor, approved, form.cleaned_data.get("review_note", ""))
         except ItemError as exc:
             return _error_response(request, exc)
+        result_text = "已通过" if approved else "已驳回"
+        note = form.cleaned_data.get("review_note", "")
+        _notify(
+            offline_request.item.seller,
+            f"下架申请{result_text}",
+            f"商品《{offline_request.item.title}》（{offline_request.item.item_no}）的下架申请{result_text}"
+            + (f"，审核说明：{note}" if note else ""),
+            item=offline_request.item,
+        )
         messages.success(request, "下架申请审核完成。")
         return redirect("items:manage")
     return render(
@@ -504,6 +543,9 @@ def violation(request, pk):
         item.mark_violation(actor, form.cleaned_data["reason"])
     except ItemError as exc:
         return _error_response(request, exc)
+    _notify(item.seller, "商品已被违规下架",
+            f"商品《{item.title}》（{item.item_no}）因“{form.cleaned_data['reason']}”被管理员违规下架，状态终止不可恢复。",
+            item=item)
     messages.success(request, "商品已违规下架，状态终止且不可撤销。")
     return redirect("items:manage")
 
@@ -524,6 +566,8 @@ def recommend(request, pk):
         item.set_recommend(actor, form.cleaned_data["recommend_rank"], form.cleaned_data["reason"])
     except ItemError as exc:
         return _error_response(request, exc)
+    _notify(item.seller, "商品推荐位已调整",
+            f"商品《{item.title}》（{item.item_no}）的推荐位已调整为 {item.recommend_rank}。", item=item)
     messages.success(request, f"推荐位已调整为 {item.recommend_rank}。")
     return redirect("items:manage")
 

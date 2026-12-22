@@ -353,6 +353,11 @@ class Item(models.Model):
         return self.status in PUBLIC_STATUSES
 
     @property
+    def can_violation(self):
+        """与 Item.mark_violation 的允许状态一致：仅“在售”“咨询中”可违规下架。"""
+        return self.status in (ON_SALE, CONSULTING)
+
+    @property
     def pending_offline_request(self):
         return self.offline_requests.filter(status=REQUEST_PENDING).first()
 

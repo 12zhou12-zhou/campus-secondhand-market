@@ -5,6 +5,7 @@
   <h2>登录</h2>
   <form method="post">
     {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     {% for field in form %}
       <label>{{ field.label }}</label>
       {{ field }}

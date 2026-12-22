@@ -1,7 +1,47 @@
 # -*- coding: utf-8 -*-
 """账号与身份审核领域模型。"""
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+
+
+class UserManager(BaseUserManager):
+    """自定义用户管理器。
+
+    ``createsuperuser`` 建出的账号默认 ``role=buyer``、``audit_status=pending``，
+    无法进入业务系统；这里统一改为管理员并置为审核通过，并要求填写手机号，
+    避免空手机号触发 phone 唯一约束冲突。
+    """
+
+    use_in_migrations = True
+
+    def create_user(self, username, email=None, password=None, **extra_fields):
+        if not username:
+            raise ValueError("用户名不能为空")
+        extra_fields.setdefault("is_staff", False)
+        extra_fields.setdefault("is_superuser", False)
+        email = self.normalize_email(email) if email else ""
+        user = self.model(username=username, email=email, **extra_fields)
+        if password:
+            user.set_password(password)
+        else:
+            user.set_unusable_password()
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("role", self.model.ROLE_ADMIN)
+        extra_fields.setdefault("audit_status", self.model.STATUS_ACTIVE)
+        if not extra_fields.get("is_staff"):
+            raise ValueError("超级管理员必须设置 is_staff=True")
+        if not extra_fields.get("is_superuser"):
+            raise ValueError("超级管理员必须设置 is_superuser=True")
+        if not extra_fields.get("phone"):
+            raise ValueError("超级管理员必须填写手机号（phone）")
+        if not email:
+            raise ValueError("超级管理员必须填写邮箱（email）")
+        return self.create_user(username, email, password, **extra_fields)
 
 
 class User(AbstractUser):
@@ -38,6 +78,10 @@ class User(AbstractUser):
     )
     audit_note = models.TextField("审核说明", blank=True)
     created_at = models.DateTimeField("注册时间", auto_now_add=True)
+
+    objects = UserManager()
+
+    REQUIRED_FIELDS = ["email", "phone"]
 
     class Meta:
         verbose_name = "用户"
