@@ -36,7 +36,7 @@
       {% if user.is_authenticated %}
         <span>{{ user.nickname|default:user.username }}（{{ user.get_role_display }}）</span>
         <a href="{% url 'accounts:profile' %}">个人信息</a>
-        <a href="{% url 'chat:notifications' %}">通知</a>
+        <a href="{% url 'chat:notifications' %}">通知{% if unread_notice_count %}（{{ unread_notice_count }}）{% endif %}</a>
         <form method="post" action="{% url 'accounts:logout' %}" style="display:inline">
           {% csrf_token %}<button type="submit" class="btn secondary" style="padding:4px 10px">退出</button>
         </form>

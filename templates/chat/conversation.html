@@ -3,24 +3,47 @@
 {% block content %}
 <div class="card">
   <h2>商品沟通：{{ item.title }}</h2>
-  <p class="muted">{{ item.item_no }}｜{{ item.get_status_display }}</p>
-  <div style="margin:12px 0">
-    {% for m in message_list %}
-      <p><strong>{{ m.sender.nickname|default:m.sender.username }}</strong> <span class="muted">{{ m.created_at|date:"H:i" }}</span>：{{ m.content }}</p>
-    {% empty %}<p class="muted">暂无消息。</p>{% endfor %}
-  </div>
-  {% if item.is_terminal %}
-    <p class="muted">商品已终止，沟通记录只读。</p>
-  {% elif item.offline_pending %}
-    <p class="muted">下架申请待审核期间不可发送新消息。</p>
-  {% elif not is_owner %}
-  <form method="post" action="{% url 'chat:conversation' item.pk %}">
-    {% csrf_token %}
-    <input name="content" placeholder="输入消息内容" required>
-    <button type="submit">发送</button>
-  </form>
+  <p class="muted">
+    {{ item.item_no }}｜状态：{{ item.get_status_display }}｜价格：￥{{ item.price }}
+    ｜卖家：{{ item.snapshot_nickname|default:item.seller.nickname|default:item.seller.username }}
+    {% if item.buyer %}｜咨询买家：{{ item.buyer.nickname|default:item.buyer.username }}{% endif %}
+  </p>
+  <p class="muted">
+    <a href="{% url 'items:detail' item.pk %}">返回商品详情</a>
+  </p>
+</div>
+
+<div class="card">
+  <h3>沟通记录</h3>
+  {% for m in message_list %}
+    <p>
+      <strong>
+        {{ m.sender.nickname|default:m.sender.username }}
+        {% if m.sender == user %}（我）{% endif %}
+      </strong>
+      <span class="muted">{{ m.created_at|date:"Y-m-d H:i" }}</span>
+      <br>{{ m.content|linebreaksbr }}
+    </p>
+  {% empty %}
+    <p class="muted">暂无消息。{% if not is_owner %}发送第一条消息即同时发起咨询，商品进入“咨询中”。{% endif %}</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  {% if can_send %}
+    <h3>发送消息</h3>
+    <form method="post" action="{% url 'chat:conversation' item.pk %}">
+      {% csrf_token %}
+      <textarea name="content" rows="3" required
+                placeholder="输入消息内容，例如成色细节、约见时间与地点"></textarea>
+      <p>
+        <button type="submit">发送</button>
+        <span class="muted">单条不超过 {{ max_length }} 个字；沟通记录只追加，发送后不可修改。</span>
+      </p>
+    </form>
   {% else %}
-    <p class="muted">买家咨询后可在此回复。</p>
+    <h3>发送消息</h3>
+    <p class="msg info">{{ readonly_reason }}</p>
   {% endif %}
 </div>
 {% endblock %}

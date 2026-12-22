@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
-"""账号模块测试：注册校验、角色限制、登录状态。"""
+"""账号模块测试：注册校验、角色限制、登录状态、找回密码。"""
+import re
+
+from django.conf import settings
+from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
+from . import security
 from .models import User
 
 
@@ -64,3 +70,106 @@ class LoginLockoutTests(TestCase):
         self.assertFalse(resp.wsgi_request.user.is_authenticated)
         messages = [m.message for m in resp.context["messages"]]
         self.assertTrue(any("锁定" in m for m in messages))
+
+
+class PasswordResetTests(TestCase):
+    """找回密码：发信、令牌一次性、限频、锁定解除。"""
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="reset1", role=User.ROLE_BUYER, phone="13800000021",
+            email="Reset1@Example.com", password="oldpass123",
+            audit_status=User.STATUS_ACTIVE,
+        )
+
+    def _request_reset(self, email="reset1@example.com"):
+        return self.client.post(reverse("accounts:password_reset"), {"email": email})
+
+    def _reset_path(self):
+        body = mail.outbox[-1].body
+        match = re.search(r"http://testserver(/accounts/password-reset/[^\s]+/)", body)
+        return match.group(1)
+
+    def test_known_email_sends_mail(self):
+        resp = self._request_reset()
+        self.assertRedirects(resp, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("找回密码", mail.outbox[0].subject)
+        self.assertIn("reset1", mail.outbox[0].body)
+
+    def test_email_match_is_case_insensitive(self):
+        self._request_reset("RESET1@example.com")
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_unknown_email_gets_same_redirect_without_mail(self):
+        resp = self._request_reset("nobody@example.com")
+        self.assertRedirects(resp, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_inactive_user_receives_no_mail(self):
+        self.user.is_active = False
+        self.user.save()
+        self._request_reset()
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_reset_link_sets_new_password(self):
+        self._request_reset()
+        resp = self.client.get(self._reset_path(), follow=True)
+        self.assertEqual(resp.status_code, 200)
+        post_url = resp.request["PATH_INFO"]
+        resp = self.client.post(post_url, {
+            "new_password1": "newpass456", "new_password2": "newpass456",
+        })
+        self.assertRedirects(resp, reverse("accounts:password_reset_complete"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("newpass456"))
+        self.assertTrue(self.client.login(username="reset1", password="newpass456"))
+
+    def test_weak_new_password_rejected(self):
+        self._request_reset()
+        resp = self.client.get(self._reset_path(), follow=True)
+        post_url = resp.request["PATH_INFO"]
+        resp = self.client.post(post_url, {"new_password1": "123", "new_password2": "123"})
+        self.assertEqual(resp.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("oldpass123"))
+
+    def test_link_cannot_be_reused(self):
+        self._request_reset()
+        path = self._reset_path()
+        resp = self.client.get(path, follow=True)
+        post_url = resp.request["PATH_INFO"]
+        self.client.post(post_url, {"new_password1": "newpass456", "new_password2": "newpass456"})
+        resp = self.client.get(path, follow=True)
+        self.assertContains(resp, "无效或已过期")
+
+    def test_expired_token_rejected(self):
+        self._request_reset()
+        with self.settings(PASSWORD_RESET_TIMEOUT=-1):
+            resp = self.client.get(self._reset_path(), follow=True)
+        self.assertContains(resp, "无效或已过期")
+
+    def test_request_is_throttled_per_email(self):
+        for _ in range(3):
+            self._request_reset()
+        resp = self._request_reset()
+        self.assertEqual(resp.status_code, 429)
+        self.assertContains(resp, "过于频繁", status_code=429)
+        # 超限不发信，前 3 次的邮件不受影响
+        self.assertEqual(len(mail.outbox), 3)
+
+    def test_reset_clears_login_lock(self):
+        for _ in range(settings.LOGIN_FAIL_LIMIT):
+            security.record_failure("reset1")
+        self.assertTrue(security.is_locked("reset1"))
+
+        self._request_reset()
+        resp = self.client.get(self._reset_path(), follow=True)
+        post_url = resp.request["PATH_INFO"]
+        self.client.post(post_url, {"new_password1": "newpass456", "new_password2": "newpass456"})
+        self.assertFalse(security.is_locked("reset1"))
+
+    def test_login_page_links_to_reset(self):
+        resp = self.client.get(reverse("accounts:login"))
+        self.assertContains(resp, reverse("accounts:password_reset"))

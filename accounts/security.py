@@ -12,6 +12,7 @@ from django.utils import timezone
 
 FAIL_KEY = "login_fail:{username}"
 LOCK_KEY = "login_lock:{username}"
+RESET_KEY = "pwd_reset:{email}"
 
 
 def _window() -> int:
@@ -43,3 +44,17 @@ def record_failure(username: str) -> int:
 def clear_failure(username: str) -> None:
     cache.delete(FAIL_KEY.format(username=username))
     cache.delete(LOCK_KEY.format(username=username))
+
+
+def allow_password_reset(email: str) -> bool:
+    """同一邮箱在窗口期内最多发起 3 次重置申请（NFR-SEC-002 延伸）。
+
+    超限时静默返回 False：调用方仍跳转到同一个“已发送”提示页，
+    既限制邮件轰炸，也不向提交者暴露该邮箱是否注册。
+    """
+    key = RESET_KEY.format(email=email.strip().lower())
+    count = cache.get(key, 0)
+    if count >= settings.PASSWORD_RESET_LIMIT:
+        return False
+    cache.set(key, count + 1, timeout=settings.PASSWORD_RESET_WINDOW_MINUTES * 60)
+    return True

@@ -1,13 +1,27 @@
 # -*- coding: utf-8 -*-
-"""账号视图：注册、登录退出、资料、身份审核。"""
+"""账号视图：注册、登录退出、找回密码、资料、身份审核。"""
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import (
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetView,
+)
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_http_methods
 
 from . import security
-from .forms import AuditForm, LoginForm, ProfileForm, RegisterForm
+from .forms import (
+    AuditForm,
+    LoginForm,
+    PasswordResetRequestForm,
+    ProfileForm,
+    RegisterForm,
+    SetNewPasswordForm,
+)
 from .models import AuditRecord, User
 
 
@@ -60,6 +74,54 @@ def user_login(request):
 def user_logout(request):
     logout(request)
     return redirect("items:home")
+
+
+class PasswordResetRequestView(PasswordResetView):
+    """找回密码第一步：提交注册邮箱，发送一次性重置链接。
+
+    无论邮箱是否注册都跳转到同一提示页；同一邮箱限频 3 次/10 分钟。
+    开发环境默认控制台邮件后端，链接直接打印在服务端控制台。
+    """
+
+    template_name = "accounts/password_reset_form.html"
+    email_template_name = "accounts/password_reset_email.txt"
+    subject_template_name = "accounts/password_reset_subject.txt"
+    from_email = settings.DEFAULT_FROM_EMAIL
+    form_class = PasswordResetRequestForm
+    success_url = reverse_lazy("accounts:password_reset_done")
+
+    def form_valid(self, form):
+        email = form.cleaned_data["email"]
+        if not security.allow_password_reset(email):
+            # 超限返回 429：不执行发信，也不透露该邮箱是否注册。
+            form.add_error(None, "重置邮件申请过于频繁，请 10 分钟后再试。")
+            return self.render_to_response(
+                self.get_context_data(form=form), status=429
+            )
+        return super().form_valid(form)
+
+    def get_extra_email_context(self):
+        return {"site_name": "校园闲置物品交易平台", "ttl_minutes": settings.PASSWORD_RESET_TIMEOUT // 60}
+
+
+class PasswordResetSentView(PasswordResetDoneView):
+    """找回密码第二步：统一提示“若邮箱已注册则邮件已发出”。"""
+
+    template_name = "accounts/password_reset_done.html"
+
+
+class PasswordResetConfirmPageView(PasswordResetConfirmView):
+    """找回密码第三步：校验链接令牌后设置新密码，成功后解除登录锁定。"""
+
+    template_name = "accounts/password_reset_confirm.html"
+    form_class = SetNewPasswordForm
+    success_url = reverse_lazy("accounts:password_reset_complete")
+    post_reset_login = False
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        security.clear_failure(self.user.username)
+        return response
 
 
 @login_required

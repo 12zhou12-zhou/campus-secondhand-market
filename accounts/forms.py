@@ -2,7 +2,11 @@
 """账号相关表单：注册、资料、审核。"""
 import re
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordResetForm,
+    SetPasswordForm,
+)
 
 from .models import User
 
@@ -91,3 +95,24 @@ class AuditForm(forms.Form):
         if cleaned.get("result") != User.STATUS_ACTIVE and not cleaned.get("note"):
             self.add_error("note", "待补充或未通过必须填写原因")
         return cleaned
+
+
+class PasswordResetRequestForm(PasswordResetForm):
+    """找回密码第一步：以注册邮箱申请重置链接。
+
+    只向启用且有可用密码的账号发信；邮箱大小写不敏感，
+    未注册邮箱走同一套提示，避免泄露账号是否存在的枚举风险。
+    """
+
+    email = forms.EmailField(label="注册邮箱", max_length=254)
+
+    def get_users(self, email):
+        users = User.objects.filter(is_active=True, email__iexact=email.strip())
+        return (user for user in users if user.has_usable_password())
+
+
+class SetNewPasswordForm(SetPasswordForm):
+    """找回密码第二步：设置新密码，沿用 AUTH_PASSWORD_VALIDATORS 校验强度。"""
+
+    new_password1 = forms.CharField(label="新密码", widget=forms.PasswordInput)
+    new_password2 = forms.CharField(label="确认新密码", widget=forms.PasswordInput)

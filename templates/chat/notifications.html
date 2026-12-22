@@ -3,13 +3,33 @@
 {% block content %}
 <div class="card">
   <h2>站内通知</h2>
-  {% for n in notifications %}
-  <p>
-    <span class="muted">{{ n.created_at|date:"Y-m-d H:i" }}</span>
-    {{ n.title }}：{{ n.content }}
-    {% if not n.is_read %}<span class="msg info">未读</span>{% endif %}
-    {% if n.item %}<a href="{% url 'items:home' %}?q={{ n.item.item_no }}">查看商品</a>{% endif %}
+  <p class="muted">
+    共 {{ notifications|length }} 条{% if unread_count %}，其中未读 {{ unread_count }} 条{% endif %}。
+    通知只做留存提醒，不改变商品与交易状态。
   </p>
-  {% empty %}<p class="muted">暂无通知。</p>{% endfor %}
+  {% if unread_count %}
+  <form method="post" action="{% url 'chat:read_notifications' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn secondary">全部标记已读</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  {% for n in notifications %}
+  <p{% if not n.is_read %} class="msg info"{% endif %}>
+    <span class="muted">{{ n.created_at|date:"Y-m-d H:i" }}</span>
+    ｜{{ n.get_kind_display }}｜<strong>{{ n.title }}</strong>
+    {% if not n.is_read %}<span class="muted">（未读）</span>{% endif %}
+    <br>
+    {{ n.content }}
+    {% if n.item %}
+      ｜<a href="{% url 'chat:conversation' n.item.pk %}">进入商品沟通</a>
+      ｜<a href="{% url 'items:detail' n.item.pk %}">查看商品</a>
+    {% endif %}
+  </p>
+  {% empty %}
+    <p class="muted">暂无通知。</p>
+  {% endfor %}
 </div>
 {% endblock %}

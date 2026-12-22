@@ -11,7 +11,7 @@
       {% if field.errors %}<div class="msg error">{{ field.errors|join:"；" }}</div>{% endif %}
     {% endfor %}
     <button type="submit">登录</button>
-    <p class="muted">忘记密码可联系管理员重置；登录角色由系统按账号读取。</p>
+    <p class="muted"><a href="{% url 'accounts:password_reset' %}">忘记密码？用注册邮箱重置</a>；登录角色由系统按账号读取。</p>
   </form>
 </div>
 {% endblock %}
